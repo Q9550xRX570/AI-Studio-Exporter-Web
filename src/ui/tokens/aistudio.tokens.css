@@ -1,0 +1,135 @@
+/* ==========================================================================
+   Google AI Studio Mode (Material 3) — Design Tokens (Dark & Light)
+   Kaynak etiketleri her satırda açıkça belirtilmiştir:
+   - "tahmin": aistudio.google.com uzak sandbox'ta accounts.google.com oturum
+     duvarında durduğu (AUTH_REQUIRED) ve ekran görüntüsü eklenmediği için
+     Material 3 / AI Studio bilinen değerlerine dayanan değerler
+   ========================================================================== */
+
+:root,
+[data-style="aistudio"][data-mode="dark"] {
+  /* Tipografi */
+  --ais-font-sans: 'Google Sans Text', 'Google Sans', 'Plus Jakarta Sans', sans-serif; /* tahmin (Google Sans özel lisanslı; 2. sırada OFL Plus Jakarta Sans) */
+  --ais-font-mono: 'Google Sans Mono', 'JetBrains Mono', monospace; /* tahmin (2. sırada OFL JetBrains Mono) */
+  --ais-text-xs: 11px; /* tahmin */
+  --ais-text-sm: 12px; /* tahmin */
+  --ais-text-md: 13px; /* tahmin */
+  --ais-text-body: 14px; /* tahmin */
+  --ais-text-title: 16px; /* tahmin */
+  --ais-weight-regular: 400; /* tahmin */
+  --ais-weight-medium: 500; /* tahmin */
+  --ais-weight-semibold: 600; /* tahmin */
+  --ais-lh-tight: 1.35; /* tahmin */
+  --ais-lh-body: 1.65; /* tahmin */
+  --ais-lh-mono: 1.55; /* tahmin */
+  --ais-tracking-normal: 0em; /* tahmin */
+  --ais-tracking-label: 0.02em; /* tahmin */
+
+  /* Material 3 Koyu Yüzeyler */
+  --ais-surface: #131314; /* tahmin — ana çalışma alanı */
+  --ais-surface-container-low: #1b1b1d; /* tahmin — sol/sağ gezinme ve ayar panelleri */
+  --ais-surface-container: #1e1f20; /* tahmin — kartlar & üst şerit */
+  --ais-surface-container-high: #282a2c; /* tahmin — kullanıcı turu, girdi & hover */
+  --ais-surface-container-highest: #333537; /* tahmin — aktif kontrol */
+  --ais-code-bg: #1b1c1d; /* tahmin — kod bloğu gövdesi */
+  --ais-code-header: #282a2c; /* tahmin — kod bloğu üst şeridi */
+  --ais-thought-bg: #1a1b1d; /* tahmin — "Thoughts" satırı */
+
+  /* Kenarlıklar */
+  --ais-outline-variant: #2c2e31; /* tahmin — ince panel ayırıcı */
+  --ais-outline: #3c4043; /* tahmin — girdi & kart kenarlığı */
+
+  /* Metin & Vurgu */
+  --ais-on-surface: #e3e3e3; /* tahmin */
+  --ais-on-surface-variant: #c4c7c5; /* tahmin */
+  --ais-on-surface-muted: #9aa0a6; /* tahmin */
+  --ais-on-surface-disabled: #63676b; /* tahmin */
+  --ais-primary: #8ab4f8; /* tahmin */
+  --ais-primary-hover: #aecbfa; /* tahmin */
+  --ais-on-primary: #062e6f; /* tahmin */
+  --ais-primary-container: rgba(138, 180, 248, 0.14); /* tahmin */
+  --ais-success: #81c995; /* tahmin */
+  --ais-danger: #f28b82; /* tahmin */
+
+  /* Yerleşim & Geometri */
+  --ais-topbar-h: 52px; /* tahmin */
+  --ais-left-nav-w: 248px; /* tahmin */
+  --ais-left-nav-collapsed-w: 60px; /* tahmin */
+  --ais-right-panel-w: 300px; /* tahmin — "Run settings" sağ paneli */
+  --ais-stream-max-w: 840px; /* tahmin */
+  --ais-radius-sm: 8px; /* tahmin */
+  --ais-radius-md: 12px; /* tahmin */
+  --ais-radius-lg: 16px; /* tahmin */
+  --ais-radius-pill: 999px; /* tahmin — Run düğmesi ve prompt çubuğu */
+  --ais-space-1: 4px; /* tahmin */
+  --ais-space-2: 8px; /* tahmin */
+  --ais-space-3: 12px; /* tahmin */
+  --ais-space-4: 16px; /* tahmin */
+  --ais-space-5: 24px; /* tahmin */
+  --ais-transition-fast: 140ms cubic-bezier(0.2, 0, 0, 1); /* tahmin — M3 standard easing */
+
+  /* Kaydırma çubuğu */
+  --ais-scroll-thumb: #3c4043; /* tahmin */
+  --ais-scroll-thumb-hover: #52565a; /* tahmin */
+}
+
+[data-style="aistudio"][data-mode="light"] {
+  --ais-font-sans: 'Google Sans Text', 'Google Sans', 'Plus Jakarta Sans', sans-serif; /* tahmin */
+  --ais-font-mono: 'Google Sans Mono', 'JetBrains Mono', monospace; /* tahmin */
+  --ais-text-xs: 11px; /* tahmin */
+  --ais-text-sm: 12px; /* tahmin */
+  --ais-text-md: 13px; /* tahmin */
+  --ais-text-body: 14px; /* tahmin */
+  --ais-text-title: 16px; /* tahmin */
+  --ais-weight-regular: 400; /* tahmin */
+  --ais-weight-medium: 500; /* tahmin */
+  --ais-weight-semibold: 600; /* tahmin */
+  --ais-lh-tight: 1.35; /* tahmin */
+  --ais-lh-body: 1.65; /* tahmin */
+  --ais-lh-mono: 1.55; /* tahmin */
+  --ais-tracking-normal: 0em; /* tahmin */
+  --ais-tracking-label: 0.02em; /* tahmin */
+
+  /* Material 3 Açık Yüzeyler */
+  --ais-surface: #ffffff; /* tahmin */
+  --ais-surface-container-low: #f8f9fa; /* tahmin */
+  --ais-surface-container: #f0f4f9; /* tahmin */
+  --ais-surface-container-high: #e8eef6; /* tahmin */
+  --ais-surface-container-highest: #dce4f0; /* tahmin */
+  --ais-code-bg: #f8f9fa; /* tahmin */
+  --ais-code-header: #eff3f8; /* tahmin */
+  --ais-thought-bg: #f8f9fa; /* tahmin */
+
+  --ais-outline-variant: #e3e6ea; /* tahmin */
+  --ais-outline: #c4c7c5; /* tahmin */
+
+  --ais-on-surface: #1f1f1f; /* tahmin */
+  --ais-on-surface-variant: #444746; /* tahmin */
+  --ais-on-surface-muted: #5f6368; /* tahmin */
+  --ais-on-surface-disabled: #9aa0a6; /* tahmin */
+  --ais-primary: #1a73e8; /* tahmin */
+  --ais-primary-hover: #1557b0; /* tahmin */
+  --ais-on-primary: #ffffff; /* tahmin */
+  --ais-primary-container: rgba(26, 115, 232, 0.1); /* tahmin */
+  --ais-success: #137333; /* tahmin */
+  --ais-danger: #c5221f; /* tahmin */
+
+  --ais-topbar-h: 52px; /* tahmin */
+  --ais-left-nav-w: 248px; /* tahmin */
+  --ais-left-nav-collapsed-w: 60px; /* tahmin */
+  --ais-right-panel-w: 300px; /* tahmin */
+  --ais-stream-max-w: 840px; /* tahmin */
+  --ais-radius-sm: 8px; /* tahmin */
+  --ais-radius-md: 12px; /* tahmin */
+  --ais-radius-lg: 16px; /* tahmin */
+  --ais-radius-pill: 999px; /* tahmin */
+  --ais-space-1: 4px; /* tahmin */
+  --ais-space-2: 8px; /* tahmin */
+  --ais-space-3: 12px; /* tahmin */
+  --ais-space-4: 16px; /* tahmin */
+  --ais-space-5: 24px; /* tahmin */
+  --ais-transition-fast: 140ms cubic-bezier(0.2, 0, 0, 1); /* tahmin */
+
+  --ais-scroll-thumb: #c4c7c5; /* tahmin */
+  --ais-scroll-thumb-hover: #9aa0a6; /* tahmin */
+}

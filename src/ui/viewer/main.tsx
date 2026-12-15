@@ -1,5 +1,10 @@
 import { render } from 'preact';
+import '../styles/fonts.css';
+import '../tokens/antigravity.tokens.css';
+import '../tokens/aistudio.tokens.css';
 import '../styles/themes.css';
+import '../styles/antigravity-shell.css';
+import '../styles/aistudio-shell.css';
 import { ViewerApp } from './ViewerApp';
 
 const root = document.getElementById('app');
