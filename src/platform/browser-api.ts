@@ -185,7 +185,8 @@ export async function sendTabMessage<T = unknown>(tabId: number, message: unknow
   if (!api?.tabs?.sendMessage) {
     throw new Error('tabs.sendMessage unavailable');
   }
-  return callApi<T>((cb) => api.tabs!.sendMessage(tabId, message, cb));
+  const res = await callApi<unknown>((cb) => api.tabs!.sendMessage(tabId, message, cb));
+  return res as T;
 }
 
 export async function sendRuntimeMessage<T = unknown>(message: unknown): Promise<T> {
@@ -193,7 +194,8 @@ export async function sendRuntimeMessage<T = unknown>(message: unknown): Promise
   if (!api?.runtime?.sendMessage) {
     throw new Error('runtime.sendMessage unavailable');
   }
-  return callApi<T>((cb) => api.runtime!.sendMessage(message, cb));
+  const res = await callApi<unknown>((cb) => api.runtime!.sendMessage(message, cb));
+  return res as T;
 }
 
 export async function hasHostPermission(origin = 'https://aistudio.google.com/*'): Promise<boolean> {
