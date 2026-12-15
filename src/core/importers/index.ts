@@ -340,20 +340,20 @@ function parseMarkdownConversation(text: string, titleFallback?: string): Conver
 
   let systemInstruction: string | undefined;
   const sysMatch = body.match(
-    /^##\s+(?:System Instruction|Sistem Talimatı)\s*\r?\n([\s\S]*?)(?=^##\s+|\Z)/im
+    /^##\s+(?:System Instruction|Sistem Talimatı)\s*\r?\n([\s\S]*?)(?=\r?\n##\s+|$)/im
   );
   if (sysMatch) {
     systemInstruction = sysMatch[1].trim();
   }
 
-  const turnRegex = /^##\s+(User|Model|Assistant|Kullanıcı|Asistan|System)\b[^\r\n]*$/gim;
+  const turnRegex = /^##\s+(User|Model|Assistant|Kullanıcı|Asistan|System)(?=\s|$|[—:-])[^\r\n]*$/gim;
   const matches = [...body.matchAll(turnRegex)];
   const messages: ConversationMessage[] = [];
 
   if (matches.length > 0) {
     for (let i = 0; i < matches.length; i++) {
       const m = matches[i];
-      const label = m[1].toLowerCase();
+      const label = m[1].toLocaleLowerCase('tr');
       if (label === 'system') continue;
       const role: MessageRole = label === 'user' || label === 'kullanıcı' ? 'user' : 'model';
       const start = (m.index ?? 0) + m[0].length;
