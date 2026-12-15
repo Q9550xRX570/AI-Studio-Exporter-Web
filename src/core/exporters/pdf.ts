@@ -440,8 +440,10 @@ export async function exportPdfDirect(
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
   pdf.setTitle(filtered.title);
-  pdf.setCreator('AI Studio Exporter (GPL-3.0)');
-  pdf.setProducer('AI Studio Exporter pdf-lib engine');
+  if (options.includeWatermark !== false) {
+    pdf.setCreator('AI Studio Exporter (GPL-3.0)');
+    pdf.setProducer('AI Studio Exporter pdf-lib engine');
+  }
 
   // Attach canonical conversation JSON inside the PDF so opening it in Studio Viewer is 100% lossless!
   const embedPayload = { ...filtered, rawOriginal: undefined };
@@ -825,11 +827,14 @@ export async function exportPdfDirect(
     cursorY -= 8;
   }
 
-  // Footer with page numbers
+  // Footer with page numbers (and optional AI Studio Exporter watermark, ON by default)
   const totalPages = pages.length;
+  const showWatermark = options.includeWatermark !== false;
   for (let i = 0; i < totalPages; i++) {
     const p = pages[i];
-    const footer = `AI Studio Exporter (GPL-3.0)  -  ${i + 1} / ${totalPages}`;
+    const footer = showWatermark
+      ? `AI Studio Exporter  -  ${i + 1} / ${totalPages}`
+      : `${i + 1} / ${totalPages}`;
     const w = regularFont.widthOfTextAtSize(footer, 8.5);
     p.drawText(footer, {
       x: A4_WIDTH - MARGIN_X - w,

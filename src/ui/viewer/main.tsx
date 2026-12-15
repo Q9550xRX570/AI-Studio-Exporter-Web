@@ -5,6 +5,7 @@ import '../tokens/aistudio.tokens.css';
 import '../styles/themes.css';
 import '../styles/antigravity-shell.css';
 import '../styles/aistudio-shell.css';
+import '../styles/viewer-modals.css';
 import { ViewerApp } from './ViewerApp';
 
 const root = document.getElementById('app');

@@ -6,6 +6,7 @@ import {
   RunSettings,
   extractPlainTextFromParts,
 } from '../../core/schema';
+import { turnPartsToMarkdown } from './turn-markdown';
 
 export interface MappedTurn {
   id: string;
@@ -17,6 +18,8 @@ export interface MappedTurn {
   codeResults: Array<{ outcome?: string; output: string }>;
   attachments: AttachmentPart[];
   plainCopyText: string;
+  markdownCopyText: string;
+  previewText: string;
   timestamp?: string;
   tokenCount?: number;
   finishReason?: string;
@@ -24,7 +27,6 @@ export interface MappedTurn {
 
 export interface AntigravityViewModel {
   title: string;
-  projectLabel?: string;
   modelLabel?: string;
   systemInstruction?: string;
   turns: MappedTurn[];
@@ -33,6 +35,7 @@ export interface AntigravityViewModel {
 export interface AiStudioViewModel {
   title: string;
   modelLabel?: string;
+  rawModelId?: string;
   totalTokenCount?: number;
   systemInstruction?: string;
   runSettings?: RunSettings;
@@ -84,6 +87,9 @@ function mapMessage(msg: ConversationMessage, vis: MapperVisibility): MappedTurn
     return null;
   }
 
+  const plain = extractPlainTextFromParts(msg.parts, false);
+  const preview = plain.replace(/\s+/g, ' ').trim().slice(0, 96);
+
   return {
     id: msg.id,
     index: msg.index,
@@ -93,7 +99,9 @@ function mapMessage(msg: ConversationMessage, vis: MapperVisibility): MappedTurn
     codeBlocks,
     codeResults,
     attachments,
-    plainCopyText: extractPlainTextFromParts(msg.parts, false),
+    plainCopyText: plain,
+    markdownCopyText: turnPartsToMarkdown(textBlocks, codeBlocks, codeResults),
+    previewText: preview,
     timestamp: vis.includeMetadata ? msg.timestamp : undefined,
     tokenCount: vis.includeMetadata ? msg.tokenCount : undefined,
     finishReason: vis.includeMetadata ? msg.finishReason : undefined,
@@ -117,14 +125,13 @@ function hasAnySettingsValues(rs?: RunSettings): boolean {
 }
 
 /**
- * Single centralized mapper from canonical ConversationDocument -> Antigravity view model.
- * Never fabricates fields absent from the exported data (no fake durations, token counts, or tool calls).
+ * Centralized mapper from canonical ConversationDocument -> Antigravity view model.
+ * Never fabricates fields absent from the exported data.
  */
 export function mapDocumentToAntigravityView(
   doc: ConversationDocument,
   messages: ConversationMessage[],
-  vis: MapperVisibility,
-  projectLabel?: string
+  vis: MapperVisibility
 ): AntigravityViewModel {
   const turns: MappedTurn[] = [];
   for (const m of messages) {
@@ -134,7 +141,6 @@ export function mapDocumentToAntigravityView(
 
   return {
     title: doc.title,
-    projectLabel,
     modelLabel: vis.includeRunSettings ? cleanModelDisplayName(doc.runSettings?.model) : undefined,
     systemInstruction: vis.includeSystemInstruction ? doc.systemInstruction : undefined,
     turns,
@@ -142,8 +148,8 @@ export function mapDocumentToAntigravityView(
 }
 
 /**
- * Single centralized mapper from canonical ConversationDocument -> Google AI Studio view model.
- * Only exposes totalTokenCount and runSettings entries that actually exist in the exported data.
+ * Centralized mapper from canonical ConversationDocument -> Google AI Studio view model.
+ * Only exposes fields genuinely present in the export; hides Run settings panel when none exist.
  */
 export function mapDocumentToAiStudioView(
   doc: ConversationDocument,
@@ -164,13 +170,15 @@ export function mapDocumentToAiStudioView(
   }
 
   const rs = vis.includeRunSettings ? doc.runSettings : undefined;
+  const sysInstr = vis.includeSystemInstruction ? doc.systemInstruction : undefined;
   return {
     title: doc.title,
     modelLabel: cleanModelDisplayName(rs?.model),
+    rawModelId: rs?.model,
     totalTokenCount: hasTokenData ? tokenSum : undefined,
-    systemInstruction: vis.includeSystemInstruction ? doc.systemInstruction : undefined,
+    systemInstruction: sysInstr,
     runSettings: rs,
-    hasAnyRunSettings: hasAnySettingsValues(rs),
+    hasAnyRunSettings: hasAnySettingsValues(rs) || Boolean(sysInstr),
     turns,
   };
 }

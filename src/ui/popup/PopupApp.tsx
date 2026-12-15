@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   ConversationDocument,
   ExportFormat,
   UserPreferences,
 } from '../../core/schema';
 import { downloadConversationExport } from '../../core/exporters';
+import { importConversationFromBytesAsync } from '../../core/importers';
+import { saveConversationToLibrary } from '../../core/library';
 import {
   hasHostPermission,
   openExtensionTab,
@@ -14,6 +16,7 @@ import {
   sendTabMessage,
 } from '../../platform/browser-api';
 import { getMessages } from '../i18n';
+import { ExtensionMark } from '../icons/antigravity-icons';
 import {
   applyThemeAttributes,
   buildExportOptions,
@@ -38,6 +41,7 @@ export function PopupApp() {
   const [statusMsg, setStatusMsg] = useState<{ kind: 'info' | 'ok' | 'error'; text: string } | null>(
     null
   );
+  const fileToPdfRef = useRef<HTMLInputElement>(null);
 
   const t = getMessages(prefs.locale);
 
@@ -150,7 +154,11 @@ export function PopupApp() {
     }
   };
 
-  const handleOpenStudio = async () => {
+  const handleOpenStudioDirect = async () => {
+    await openExtensionTab('viewer.html');
+  };
+
+  const handleOpenStudioWithScan = async () => {
     if (!tabStatus.isAiStudio || tabStatus.tabId === undefined) {
       await openExtensionTab('viewer.html');
       return;
@@ -167,8 +175,30 @@ export function PopupApp() {
       });
       setStatusMsg(null);
     } catch {
-      // Fallback: still open Studio so user can open local/extensionless files
       await openExtensionTab('viewer.html');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleOfficialFileToPdf = async (file: File) => {
+    setBusy(true);
+    setStatusMsg({ kind: 'info', text: t.extracting });
+    try {
+      const buf = await file.arrayBuffer();
+      const outcome = await importConversationFromBytesAsync(new Uint8Array(buf), file.name);
+      if (outcome.kind !== 'conversation') {
+        throw new Error(t.externalPdfNotice);
+      }
+      await saveConversationToLibrary(outcome.document);
+      const opts = buildExportOptions(prefs);
+      const filename = await downloadConversationExport(outcome.document, 'pdf', opts);
+      setStatusMsg({ kind: 'ok', text: `${t.exportSuccess} ${filename}` });
+    } catch (err) {
+      setStatusMsg({
+        kind: 'error',
+        text: `${t.exportError} ${err instanceof Error ? err.message : String(err)}`,
+      });
     } finally {
       setBusy(false);
     }
@@ -197,13 +227,21 @@ export function PopupApp() {
 
   return (
     <div class="popup-shell">
+      {/* Hidden extensionless-friendly file picker for Official File -> PDF */}
+      <input
+        ref={fileToPdfRef}
+        type="file"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const file = (e.target as HTMLInputElement).files?.[0];
+          if (file) handleOfficialFileToPdf(file);
+          (e.target as HTMLInputElement).value = '';
+        }}
+      />
+
       <header class="popup-header">
         <div class="brand">
-          <svg {...iconProps}>
-            <path d="M12 3v12" />
-            <path d="m7 10 5 5 5-5" />
-            <path d="M5 20h14" />
-          </svg>
+          <ExtensionMark size={18} />
           <span>{t.appTitle}</span>
         </div>
         <div class="header-controls">
@@ -288,26 +326,69 @@ export function PopupApp() {
               : ''}
           </div>
         )}
-        <button
-          type="button"
-          class="btn btn-primary"
-          style={{ width: '100%' }}
-          disabled={busy}
-          onClick={handleOpenStudio}
-        >
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
           {tabStatus.isAiStudio ? (
-            <svg {...iconProps} class="ui-icon ui-icon-sm">
-              <path d="M15 3h6v6" />
-              <path d="M10 14 21 3" />
-              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-            </svg>
+            <>
+              <button
+                type="button"
+                class="btn btn-primary"
+                style={{ width: '100%' }}
+                disabled={busy}
+                onClick={handleOpenStudioWithScan}
+              >
+                <svg {...iconProps} class="ui-icon ui-icon-sm">
+                  <path d="M15 3h6v6" />
+                  <path d="M10 14 21 3" />
+                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                </svg>
+                <span>{t.openStudio}</span>
+              </button>
+              <button
+                type="button"
+                class="btn"
+                style={{ width: '100%' }}
+                disabled={busy}
+                onClick={handleOpenStudioDirect}
+              >
+                <svg {...iconProps} class="ui-icon ui-icon-sm">
+                  <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+                </svg>
+                <span>{t.openStudioDirect}</span>
+              </button>
+            </>
           ) : (
-            <svg {...iconProps} class="ui-icon ui-icon-sm">
-              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
-            </svg>
+            <button
+              type="button"
+              class="btn btn-primary"
+              style={{ width: '100%' }}
+              disabled={busy}
+              onClick={handleOpenStudioDirect}
+            >
+              <svg {...iconProps} class="ui-icon ui-icon-sm">
+                <path d="M15 3h6v6" />
+                <path d="M10 14 21 3" />
+                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+              </svg>
+              <span>{t.openFileStudio}</span>
+            </button>
           )}
-          <span>{tabStatus.isAiStudio ? t.openStudio : t.openFileStudio}</span>
-        </button>
+
+          <button
+            type="button"
+            class="btn"
+            style={{ width: '100%' }}
+            disabled={busy}
+            onClick={() => fileToPdfRef.current?.click()}
+          >
+            <svg {...iconProps} class="ui-icon ui-icon-sm">
+              <path d="M12 3v12" />
+              <path d="m7 10 5 5 5-5" />
+              <path d="M5 20h14" />
+            </svg>
+            <span>{t.officialFileToPdf}</span>
+          </button>
+        </div>
       </section>
 
       <section class="popup-section">
@@ -377,7 +458,7 @@ export function PopupApp() {
             />
             <span>{t.includeMetadata}</span>
           </label>
-          <label class="toggle-item" style={{ gridColumn: 'span 2' }}>
+          <label class="toggle-item">
             <input
               type="checkbox"
               checked={prefs.exportOptions.includeAttachments}
@@ -392,6 +473,22 @@ export function PopupApp() {
               }
             />
             <span>{t.includeAttachments}</span>
+          </label>
+          <label class="toggle-item">
+            <input
+              type="checkbox"
+              checked={prefs.exportOptions.includeWatermark !== false}
+              onChange={(e) =>
+                updatePrefs((p) => ({
+                  ...p,
+                  exportOptions: {
+                    ...p.exportOptions,
+                    includeWatermark: (e.target as HTMLInputElement).checked,
+                  },
+                }))
+              }
+            />
+            <span>{t.includeWatermark}</span>
           </label>
         </div>
 

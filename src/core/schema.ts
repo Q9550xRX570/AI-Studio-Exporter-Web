@@ -83,6 +83,7 @@ export interface ExportOptions {
   includeRunSettings: boolean;
   includeMetadata: boolean;
   includeAttachments: boolean;
+  includeWatermark?: boolean;
   selectedMessageIds?: string[];
   markdownStyle: 'standard' | 'obsidian';
   themePreset: ThemePreset;
@@ -98,6 +99,7 @@ export const DEFAULT_EXPORT_OPTIONS: ExportOptions = {
   includeRunSettings: true,
   includeMetadata: true,
   includeAttachments: true,
+  includeWatermark: true,
   markdownStyle: 'standard',
   themePreset: 'aistudio',
   colorMode: 'dark',

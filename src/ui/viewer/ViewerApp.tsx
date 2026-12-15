@@ -1,18 +1,25 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   ConversationDocument,
   ExportFormat,
-  MessageRole,
   UserPreferences,
   extractPlainTextFromParts,
 } from '../../core/schema';
 import {
+  GlobalSearchHit,
   LibraryEntry,
+  ProjectFolder,
+  createProject,
   deleteLibraryConversation,
+  deleteProject,
   listLibraryConversations,
+  listProjects,
+  moveConversationToProject,
+  renameLibraryConversation,
+  renameProject,
   saveConversationToLibrary,
 } from '../../core/library';
-import { importConversationFromBytes, importConversationFromBytesAsync } from '../../core/importers';
+import { importConversationFromBytesAsync } from '../../core/importers';
 import {
   downloadConversationExport,
   exportAiStudioRawJson,
@@ -29,53 +36,22 @@ import {
   loadPreferences,
   savePreferences,
 } from '../state/preferences';
+import {
+  buildViewerUrl,
+  findMatchesInTurns,
+  parseViewerUrlState,
+} from '../mappers/turn-markdown';
 import { AntigravityShell } from './shells/AntigravityShell';
 import { AiStudioShell } from './shells/AiStudioShell';
 import { ExternalPdfState, RawTab, ShellSharedProps, ViewMode } from './shells/types';
+import { ActiveModal, ViewerModals } from './components/ViewerModals';
 
 const SESSION_DOC_KEY = 'pending_studio_session';
 
-const SAMPLE_OFFICIAL_RAW = {
-  runSettings: {
-    model: 'models/gemini-2.5-pro',
-    temperature: 0.7,
-    topP: 0.95,
-    topK: 64,
-    maxOutputTokens: 8192,
-    thinkingBudget: 4096,
-    enableSearchAsATool: true,
-    enableCodeExecution: false,
-  },
-  systemInstruction: {
-    parts: [
-      {
-        text: 'Sen yardımcı, açık kaynak yanlısı bir yazılım mimarısın. Cevaplarını net ve Türkçe ver.',
-      },
-    ],
-  },
-  chunkedPrompt: {
-    chunks: [
-      {
-        role: 'user',
-        text: 'Firefox Android (Fenix) üzerinde Türkçe karakter ve renkli emoji 🚀✨🇹🇷 destekli PDF dışa aktarma nasıl çalışır?',
-        tokenCount: 24,
-        createTime: '2026-12-15T12:00:00Z',
-      },
-      {
-        role: 'model',
-        isThought: true,
-        text: 'Kullanıcı Firefox Android (Fenix) üzerindeki PDF dışa aktarma kısıtlarını soruyor.\n1. tabs.saveAsPDF() Android sürümünde mevcut değil.\n2. pdf-lib + yerel gömülü TTF font (Liberation) + tarayıcı içi Canvas renkli emoji PNG gömme ile hem Türkçe karakterler hem renkli emojiler kusursuz görünür.',
-        createTime: '2026-12-15T12:00:03Z',
-      },
-      {
-        role: 'model',
-        text: '### Fenix Android İçin Doğrudan PDF Mimarisi ✅\n\nFirefox Android (Fenix) masaüstündeki `browser.tabs.saveAsPDF()` API\'sini desteklemez. Bu nedenle en güvenilir yöntem:\n\n- **İstemci tarafı gerçek PDF üretimi (`pdf-lib` + `fontkit`)**: Gömülü **Liberation Sans / Mono** TTF fontlarıyla `ğ, ü, ş, ı, İ, ö, ç` karakterleri kusursuz işlenir.\n- **Renkli Emoji & Kayıpsız Yeniden Açma**: Emojiler (🚀, 💡, 🎯, 🇹🇷) yüksek çözünürlüklü satır içi PNG olarak gömülür ve sohbet verisi PDF içine kayıpsız eklenir!\n\n```ts\nconst pdf = await PDFDocument.create();\npdf.registerFontkit(fontkit);\nconst font = await pdf.embedFont(liberationSansBytes, { subset: true });\n```\n\nMasaüstünde ise dilersen tarayıcının yerel **PDF: Yazdır** modunu da seçebilirsin.',
-        tokenCount: 148,
-        createTime: '2026-12-15T12:00:08Z',
-      },
-    ],
-  },
-};
+interface NavSnapshot {
+  convId: string | null;
+  turnIndex?: number;
+}
 
 export function ViewerApp() {
   const [prefs, setPrefs] = useState<UserPreferences>(getDefaultPreferences);
@@ -84,25 +60,46 @@ export function ViewerApp() {
   const [detectedFormat, setDetectedFormat] = useState<string>('');
   const [originalFileText, setOriginalFileText] = useState<string>('');
 
-  // Real local conversation library & navigation history stack
+  // Local library & user-created project folders
   const [libraryEntries, setLibraryEntries] = useState<LibraryEntry[]>([]);
+  const [projects, setProjects] = useState<ProjectFolder[]>([]);
   const [activeEntryId, setActiveEntryId] = useState<string | null>(null);
-  const [navStack, setNavStack] = useState<string[]>([]);
+
+  // Viewer navigation history (paired with browser URL history)
+  const [navStack, setNavStack] = useState<NavSnapshot[]>([]);
   const [navIndex, setNavIndex] = useState<number>(-1);
 
-  const [librarySearch, setLibrarySearch] = useState('');
-  const [chatSearch, setChatSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState<'all' | MessageRole>('all');
+  // Find-in-conversation (repurposed bottom message box)
+  const [findQuery, setFindQuery] = useState('');
+  const [activeMatchIndex, setActiveMatchIndex] = useState(0);
+
+  // Active turn & view mode
+  const [activeTurnIndex, setActiveTurnIndex] = useState(0);
   const [viewMode, setViewMode] = useState<ViewMode>('ui');
   const [rawTab, setRawTab] = useState<RawTab>('official');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [thoughtsExpanded, setThoughtsExpanded] = useState(false);
+
+  // Modals & UI feedback
+  const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [busy, setBusy] = useState(false);
   const [copiedRaw, setCopiedRaw] = useState(false);
   const [toast, setToast] = useState<{ kind: 'ok' | 'error' | 'info'; text: string } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const officialPdfInputRef = useRef<HTMLInputElement>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+  const libraryRef = useRef(libraryEntries);
+  libraryRef.current = libraryEntries;
+
   const t = getMessages(prefs.locale);
+
+  const showToast = useCallback((kind: 'ok' | 'error' | 'info', text: string) => {
+    setToast({ kind, text });
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
+  }, []);
 
   useEffect(() => {
     applyThemeAttributes(prefs.themePreset, prefs.colorMode, prefs.locale);
@@ -110,9 +107,7 @@ export function ViewerApp() {
 
   useEffect(() => {
     return () => {
-      if (externalPdf?.blobUrl) {
-        URL.revokeObjectURL(externalPdf.blobUrl);
-      }
+      if (externalPdf?.blobUrl) URL.revokeObjectURL(externalPdf.blobUrl);
     };
   }, [externalPdf]);
 
@@ -123,74 +118,144 @@ export function ViewerApp() {
     });
   };
 
-  const pushNavHistory = (id: string) => {
-    setNavStack((prev) => {
-      const sliced = prev.slice(0, navIndex + 1);
-      if (sliced[sliced.length - 1] === id) return sliced;
-      const next = [...sliced, id];
-      setNavIndex(next.length - 1);
-      return next;
+  const syncUrl = useCallback(
+    (
+      mode: 'antigravity' | 'aistudio',
+      convId?: string | null,
+      turnIndex?: number,
+      replace = false
+    ) => {
+      try {
+        const nextUrl = buildViewerUrl(window.location.pathname, {
+          mode,
+          convId: convId || undefined,
+          turnIndex: convId ? turnIndex : undefined,
+        });
+        const currentUrl = `${window.location.pathname}${window.location.search}`;
+        if (nextUrl === currentUrl) return;
+        if (replace) {
+          window.history.replaceState({ mode, convId, turnIndex }, '', nextUrl);
+        } else {
+          window.history.pushState({ mode, convId, turnIndex }, '', nextUrl);
+        }
+      } catch {
+        // Ignore history restrictions in sandboxed environments
+      }
+    },
+    []
+  );
+
+  const scrollToTurnIndex = useCallback((turnIndex: number) => {
+    setActiveTurnIndex(turnIndex);
+    window.requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLElement>(`[data-turn-index="${turnIndex}"]`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
     });
-  };
+  }, []);
 
-  const applyLoadedDocument = async (
-    loadedDoc: ConversationDocument,
-    formatLabel: string,
-    rawText: string,
-    opts: { persistToLibrary?: boolean; recordNav?: boolean } = {}
-  ) => {
-    const { persistToLibrary = true, recordNav = true } = opts;
-    clearExternalPdf();
-    setDoc(loadedDoc);
-    setDetectedFormat(formatLabel);
-    setOriginalFileText(rawText);
-    setSelectedIds(new Set(loadedDoc.messages.map((m) => m.id)));
-    setChatSearch('');
-    setRoleFilter('all');
-    setActiveEntryId(loadedDoc.id);
-    setToast(null);
+  const pushNavSnapshot = useCallback(
+    (snap: NavSnapshot) => {
+      setNavStack((prev) => {
+        const sliced = prev.slice(0, navIndex + 1);
+        const last = sliced[sliced.length - 1];
+        if (last && last.convId === snap.convId && last.turnIndex === snap.turnIndex) {
+          return sliced;
+        }
+        const next = [...sliced, snap];
+        setNavIndex(next.length - 1);
+        return next;
+      });
+    },
+    [navIndex]
+  );
 
-    if (recordNav) {
-      pushNavHistory(loadedDoc.id);
-    }
+  const applyLoadedDocument = useCallback(
+    async (
+      loadedDoc: ConversationDocument,
+      formatLabel: string,
+      rawText: string,
+      opts: {
+        persistToLibrary?: boolean;
+        recordNav?: boolean;
+        targetTurnIndex?: number;
+        replaceUrl?: boolean;
+      } = {}
+    ) => {
+      const {
+        persistToLibrary = true,
+        recordNav = true,
+        targetTurnIndex,
+        replaceUrl = false,
+      } = opts;
+      clearExternalPdf();
+      setDoc(loadedDoc);
+      setDetectedFormat(formatLabel);
+      setOriginalFileText(rawText);
+      setSelectedIds(new Set(loadedDoc.messages.map((m) => m.id)));
+      setFindQuery('');
+      setActiveMatchIndex(0);
+      setActiveEntryId(loadedDoc.id);
+      setViewMode('ui');
 
-    if (persistToLibrary) {
-      await saveConversationToLibrary(loadedDoc);
-      const refreshed = await listLibraryConversations();
-      setLibraryEntries(refreshed);
-    }
-  };
+      const initialTurn =
+        typeof targetTurnIndex === 'number' && targetTurnIndex >= 0 ? targetTurnIndex : 0;
+      setActiveTurnIndex(initialTurn);
 
+      if (recordNav) {
+        pushNavSnapshot({ convId: loadedDoc.id, turnIndex: targetTurnIndex });
+      }
+
+      syncUrl(prefsRef.current.themePreset, loadedDoc.id, targetTurnIndex, replaceUrl);
+
+      if (persistToLibrary) {
+        await saveConversationToLibrary(loadedDoc);
+        const refreshed = await listLibraryConversations();
+        setLibraryEntries(refreshed);
+      }
+
+      if (typeof targetTurnIndex === 'number') {
+        setTimeout(() => scrollToTurnIndex(targetTurnIndex), 60);
+      }
+    },
+    [pushNavSnapshot, scrollToTurnIndex, syncUrl]
+  );
+
+  const refreshLibraryState = useCallback(async () => {
+    const [convs, folders] = await Promise.all([listLibraryConversations(), listProjects()]);
+    setLibraryEntries(convs);
+    setProjects(folders);
+    return { convs, folders };
+  }, []);
+
+  // Initial load: preferences, library, projects, session doc, and addressable URL state
   useEffect(() => {
     let alive = true;
     (async () => {
       const loadedPrefs = await loadPreferences();
       if (!alive) return;
 
-      const params = new URLSearchParams(window.location.search);
-      const urlMode = params.get('mode');
-      const urlTheme = params.get('theme');
-      const urlLocale = params.get('lang');
-
+      const urlState = parseViewerUrlState(window.location.search);
       const effectivePrefs: UserPreferences = {
         ...loadedPrefs,
-        themePreset:
-          urlMode === 'antigravity' || urlMode === 'aistudio' ? urlMode : loadedPrefs.themePreset,
-        colorMode: urlTheme === 'dark' || urlTheme === 'light' ? urlTheme : loadedPrefs.colorMode,
-        locale: urlLocale === 'tr' || urlLocale === 'en' ? urlLocale : loadedPrefs.locale,
+        themePreset: urlState.mode ?? loadedPrefs.themePreset,
+        colorMode: urlState.theme ?? loadedPrefs.colorMode,
+        locale: urlState.lang ?? loadedPrefs.locale,
       };
       setPrefs(effectivePrefs);
+      prefsRef.current = effectivePrefs;
       applyThemeAttributes(
         effectivePrefs.themePreset,
         effectivePrefs.colorMode,
         effectivePrefs.locale
       );
 
-      const savedList = await listLibraryConversations();
+      const { convs } = await refreshLibraryState();
       if (!alive) return;
-      setLibraryEntries(savedList);
 
-      if (params.get('source') === 'session') {
+      const rawParams = new URLSearchParams(window.location.search);
+      if (rawParams.get('source') === 'session') {
         const pending = await storageGet<{
           document?: ConversationDocument;
           captureMethod?: string;
@@ -203,20 +268,36 @@ export function ViewerApp() {
               ? typeof pending.document.rawOriginal === 'string'
                 ? pending.document.rawOriginal
                 : JSON.stringify(pending.document.rawOriginal, null, 2)
-              : JSON.stringify(pending.document, null, 2)
+              : JSON.stringify(pending.document, null, 2),
+            { replaceUrl: true }
           );
           await storageRemove(SESSION_DOC_KEY);
+          return;
         }
-      } else if (params.get('demo') === '1') {
-        // Seed sample chat only when explicitly requested via ?demo=1 (e.g., visual verification)
-        const rawStr = JSON.stringify(SAMPLE_OFFICIAL_RAW, null, 2);
-        const bytes = new TextEncoder().encode(rawStr);
-        const result = importConversationFromBytes(bytes, 'Fenix_PDF_Mimarisi_AI_Studio');
-        result.document.id = 'sample-fenix-pdf';
-        await applyLoadedDocument(result.document, result.detectedFormat, result.rawText, {
-          persistToLibrary: true,
-        });
       }
+
+      if (urlState.convId) {
+        const match = convs.find((e) => e.id === urlState.convId);
+        if (match) {
+          const rawStr = match.document.rawOriginal
+            ? typeof match.document.rawOriginal === 'string'
+              ? match.document.rawOriginal
+              : JSON.stringify(match.document.rawOriginal, null, 2)
+            : JSON.stringify(match.document, null, 2);
+          await applyLoadedDocument(match.document, match.source, rawStr, {
+            persistToLibrary: false,
+            recordNav: true,
+            targetTurnIndex: urlState.turnIndex,
+            replaceUrl: true,
+          });
+          return;
+        }
+      }
+
+      // Record empty initial state cleanly in URL
+      setNavStack([{ convId: null }]);
+      setNavIndex(0);
+      syncUrl(effectivePrefs.themePreset, null, undefined, true);
     })();
 
     return () => {
@@ -224,91 +305,215 @@ export function ViewerApp() {
     };
   }, []);
 
-  // Keyboard navigation for history back/forward
+  // Browser Back / Forward (`popstate`) sync with addressable URL state
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.altKey && e.key === 'ArrowLeft') {
-        e.preventDefault();
-        handleGoBack();
-      } else if (e.altKey && e.key === 'ArrowRight') {
-        e.preventDefault();
-        handleGoForward();
+    const onPopState = () => {
+      const urlState = parseViewerUrlState(window.location.search);
+      if (urlState.mode && urlState.mode !== prefsRef.current.themePreset) {
+        setPrefs((prev) => ({ ...prev, themePreset: urlState.mode! }));
+      }
+      if (!urlState.convId) {
+        setDoc(null);
+        setActiveEntryId(null);
+        setFindQuery('');
+        return;
+      }
+      const found = libraryRef.current.find((e) => e.id === urlState.convId);
+      if (found) {
+        const rawStr = found.document.rawOriginal
+          ? typeof found.document.rawOriginal === 'string'
+            ? found.document.rawOriginal
+            : JSON.stringify(found.document.rawOriginal, null, 2)
+          : JSON.stringify(found.document, null, 2);
+        applyLoadedDocument(found.document, found.source, rawStr, {
+          persistToLibrary: false,
+          recordNav: false,
+          targetTurnIndex: urlState.turnIndex,
+          replaceUrl: true,
+        }).catch(() => {});
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [navStack, navIndex, libraryEntries]);
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [applyLoadedDocument]);
 
   const updatePrefs = (updater: (prev: UserPreferences) => UserPreferences) => {
     setPrefs((prev) => {
       const next = updater(prev);
       savePreferences(next).catch(() => {});
+      if (next.themePreset !== prev.themePreset) {
+        syncUrl(next.themePreset, activeEntryId, activeEntryId ? activeTurnIndex : undefined, false);
+      }
       return next;
     });
   };
 
-  const handleSelectLibraryEntry = (entry: LibraryEntry, recordNav = true) => {
-    const rawStr = entry.document.rawOriginal
-      ? typeof entry.document.rawOriginal === 'string'
-        ? entry.document.rawOriginal
-        : JSON.stringify(entry.document.rawOriginal, null, 2)
-      : JSON.stringify(entry.document, null, 2);
-    applyLoadedDocument(entry.document, entry.source, rawStr, {
-      persistToLibrary: false,
-      recordNav,
-    }).catch(() => {});
-  };
+  const openEntry = useCallback(
+    (entry: LibraryEntry, targetTurnIndex?: number, recordNav = true) => {
+      const rawStr = entry.document.rawOriginal
+        ? typeof entry.document.rawOriginal === 'string'
+          ? entry.document.rawOriginal
+          : JSON.stringify(entry.document.rawOriginal, null, 2)
+        : JSON.stringify(entry.document, null, 2);
+      applyLoadedDocument(entry.document, entry.source, rawStr, {
+        persistToLibrary: false,
+        recordNav,
+        targetTurnIndex,
+      }).catch(() => {});
+    },
+    [applyLoadedDocument]
+  );
 
-  const handleDeleteLibraryEntry = async (id: string) => {
-    await deleteLibraryConversation(id);
-    const refreshed = await listLibraryConversations();
-    setLibraryEntries(refreshed);
-    if (activeEntryId === id) {
-      setDoc(null);
-      setActiveEntryId(null);
-      setDetectedFormat('');
-      setOriginalFileText('');
-    }
-  };
-
+  // Back / Forward buttons in Antigravity top strip
   const canGoBack = navIndex > 0;
   const canGoForward = navIndex >= 0 && navIndex < navStack.length - 1;
 
-  const handleGoBack = () => {
+  const navigateToSnapshot = useCallback(
+    (idx: number) => {
+      const snap = navStack[idx];
+      if (!snap) return;
+      setNavIndex(idx);
+      if (!snap.convId) {
+        setDoc(null);
+        setActiveEntryId(null);
+        syncUrl(prefsRef.current.themePreset, null, undefined, true);
+        return;
+      }
+      const target = libraryEntries.find((e) => e.id === snap.convId);
+      if (target) {
+        openEntry(target, snap.turnIndex, false);
+      }
+    },
+    [navStack, libraryEntries, openEntry, syncUrl]
+  );
+
+  const handleGoBack = useCallback(() => {
     if (!canGoBack) return;
-    const nextIdx = navIndex - 1;
-    const targetId = navStack[nextIdx];
-    const target = libraryEntries.find((e) => e.id === targetId);
-    if (target) {
-      setNavIndex(nextIdx);
-      handleSelectLibraryEntry(target, false);
-    }
-  };
+    navigateToSnapshot(navIndex - 1);
+  }, [canGoBack, navIndex, navigateToSnapshot]);
 
-  const handleGoForward = () => {
+  const handleGoForward = useCallback(() => {
     if (!canGoForward) return;
-    const nextIdx = navIndex + 1;
-    const targetId = navStack[nextIdx];
-    const target = libraryEntries.find((e) => e.id === targetId);
-    if (target) {
-      setNavIndex(nextIdx);
-      handleSelectLibraryEntry(target, false);
-    }
-  };
+    navigateToSnapshot(navIndex + 1);
+  }, [canGoForward, navIndex, navigateToSnapshot]);
 
-  const handleFileObject = async (file: File) => {
+  // Visible messages (always all messages of open doc; Find highlights in place instead of hiding turns)
+  const visibleMessages = useMemo(() => doc?.messages ?? [], [doc]);
+
+  // Find-in-conversation matches across the open conversation
+  const findMatches = useMemo(() => {
+    if (!doc || !findQuery.trim()) return [];
+    const searchableTurns = doc.messages.map((m) => ({
+      id: m.id,
+      index: m.index,
+      searchableText: extractPlainTextFromParts(m.parts, prefs.exportOptions.includeThinking),
+    }));
+    return findMatchesInTurns(searchableTurns, findQuery);
+  }, [doc, findQuery, prefs.exportOptions.includeThinking]);
+
+  useEffect(() => {
+    setActiveMatchIndex(0);
+    if (findMatches.length > 0) {
+      scrollToTurnIndex(findMatches[0].turnIndex);
+    }
+  }, [findQuery]);
+
+  const handleNextMatch = useCallback(() => {
+    if (findMatches.length === 0) return;
+    const nextIdx = (activeMatchIndex + 1) % findMatches.length;
+    setActiveMatchIndex(nextIdx);
+    const match = findMatches[nextIdx];
+    if (match) scrollToTurnIndex(match.turnIndex);
+  }, [findMatches, activeMatchIndex, scrollToTurnIndex]);
+
+  const handlePrevMatch = useCallback(() => {
+    if (findMatches.length === 0) return;
+    const prevIdx = (activeMatchIndex - 1 + findMatches.length) % findMatches.length;
+    setActiveMatchIndex(prevIdx);
+    const match = findMatches[prevIdx];
+    if (match) scrollToTurnIndex(match.turnIndex);
+  }, [findMatches, activeMatchIndex, scrollToTurnIndex]);
+
+  const handleJumpToTurn = useCallback(
+    (turnIndex: number) => {
+      if (!doc || doc.messages.length === 0) return;
+      const clamped = Math.max(0, Math.min(doc.messages.length - 1, turnIndex));
+      scrollToTurnIndex(clamped);
+      if (activeEntryId) {
+        syncUrl(prefsRef.current.themePreset, activeEntryId, clamped, true);
+      }
+    },
+    [doc, activeEntryId, scrollToTurnIndex, syncUrl]
+  );
+
+  const handleCopyTurnLink = useCallback(
+    (turnIndex: number) => {
+      if (!activeEntryId) return;
+      const url = new URL(
+        buildViewerUrl(window.location.pathname, {
+          mode: prefsRef.current.themePreset,
+          convId: activeEntryId,
+          turnIndex,
+        }),
+        window.location.origin
+      ).toString();
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(url).then(() => {
+          showToast('ok', t.linkCopied);
+        });
+      }
+    },
+    [activeEntryId, showToast, t.linkCopied]
+  );
+
+  // Global keyboard shortcuts: Ctrl/Cmd+K, Alt+Left/Right, Alt+Up/Down & j/k turn navigation
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setActiveModal({ kind: 'global-search' });
+        return;
+      }
+
+      if (e.altKey && e.key === 'ArrowLeft') {
+        e.preventDefault();
+        handleGoBack();
+        return;
+      }
+      if (e.altKey && e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleGoForward();
+        return;
+      }
+
+      if (!doc || activeModal) return;
+
+      if ((e.altKey && e.key === 'ArrowDown') || (!isTyping && e.key === 'j')) {
+        e.preventDefault();
+        handleJumpToTurn(activeTurnIndex + 1);
+      } else if ((e.altKey && e.key === 'ArrowUp') || (!isTyping && e.key === 'k')) {
+        e.preventDefault();
+        handleJumpToTurn(activeTurnIndex - 1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [doc, activeModal, activeTurnIndex, handleGoBack, handleGoForward, handleJumpToTurn]);
+
+  // File import (universal — extensionless Drive files, PDF, HTML, JSON, MD, TXT, ZIP)
+  const handleFileObject = async (file: File, exportToPdfImmediately = false) => {
     setBusy(true);
     try {
       const buf = await file.arrayBuffer();
       const outcome = await importConversationFromBytesAsync(new Uint8Array(buf), file.name);
-
-      if (window.location.search) {
-        try {
-          window.history.replaceState(null, '', window.location.pathname);
-        } catch {
-          // ignore
-        }
-      }
 
       if (outcome.kind === 'external-pdf') {
         setDoc(null);
@@ -327,42 +532,69 @@ export function ViewerApp() {
             pageCount: outcome.pageCount,
           };
         });
-        setToast(null);
         return;
       }
 
       await applyLoadedDocument(outcome.document, outcome.detectedFormat, outcome.rawText);
+
+      if (exportToPdfImmediately) {
+        const opts = buildExportOptions(prefsRef.current);
+        const filename = await downloadConversationExport(outcome.document, 'pdf', opts);
+        showToast('ok', `${t.exportSuccess} ${filename}`);
+      }
     } catch (err) {
-      setToast({
-        kind: 'error',
-        text: `${t.exportError} ${err instanceof Error ? err.message : String(err)}`,
-      });
+      showToast('error', `${t.exportError} ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }
   };
 
-  const handleLoadSample = () => {
-    const rawStr = JSON.stringify(SAMPLE_OFFICIAL_RAW, null, 2);
-    const bytes = new TextEncoder().encode(rawStr);
-    const result = importConversationFromBytes(bytes, 'Fenix_PDF_Mimarisi_AI_Studio');
-    result.document.id = 'sample-fenix-pdf';
-    applyLoadedDocument(result.document, result.detectedFormat, result.rawText).catch(() => {});
+  // Project & Conversation CRUD handlers
+  const handleCreateProject = async (name: string) => {
+    await createProject(name);
+    await refreshLibraryState();
   };
 
-  const visibleMessages = useMemo(() => {
-    if (!doc) return [];
-    const q = chatSearch.trim().toLowerCase();
-    return doc.messages.filter((m) => {
-      if (roleFilter !== 'all' && m.role !== roleFilter) return false;
-      if (!q) return true;
-      const text = extractPlainTextFromParts(
-        m.parts,
-        prefs.exportOptions.includeThinking
-      ).toLowerCase();
-      return text.includes(q);
-    });
-  }, [doc, roleFilter, chatSearch, prefs.exportOptions.includeThinking]);
+  const handleRenameProject = async (id: string, name: string) => {
+    await renameProject(id, name);
+    await refreshLibraryState();
+  };
+
+  const handleDeleteProject = async (id: string) => {
+    await deleteProject(id);
+    await refreshLibraryState();
+  };
+
+  const handleRenameConversation = async (id: string, title: string) => {
+    const updated = await renameLibraryConversation(id, title);
+    await refreshLibraryState();
+    if (updated && activeEntryId === id) {
+      setDoc(updated.document);
+    }
+  };
+
+  const handleRenameActiveInline = async (newTitle: string) => {
+    if (!activeEntryId) return;
+    await handleRenameConversation(activeEntryId, newTitle);
+  };
+
+  const handleMoveConversation = async (id: string, projectId?: string) => {
+    await moveConversationToProject(id, projectId);
+    await refreshLibraryState();
+  };
+
+  const handleDeleteConversation = async (id: string) => {
+    await deleteLibraryConversation(id);
+    await refreshLibraryState();
+    if (activeEntryId === id) {
+      setDoc(null);
+      setActiveEntryId(null);
+      setDetectedFormat('');
+      setOriginalFileText('');
+      setFindQuery('');
+      syncUrl(prefsRef.current.themePreset, null, undefined, true);
+    }
+  };
 
   const activeExportOptions = useMemo(() => {
     const selectedArr = doc ? Array.from(selectedIds) : undefined;
@@ -388,18 +620,15 @@ export function ViewerApp() {
   const handleExport = async (format: ExportFormat) => {
     if (!doc) return;
     if (selectedIds.size === 0) {
-      setToast({ kind: 'error', text: t.noMessagesFound });
+      showToast('error', t.noMessagesFound);
       return;
     }
     setBusy(true);
     try {
       const filename = await downloadConversationExport(doc, format, activeExportOptions);
-      setToast({ kind: 'ok', text: `${t.exportSuccess} ${filename}` });
+      showToast('ok', `${t.exportSuccess} ${filename}`);
     } catch (err) {
-      setToast({
-        kind: 'error',
-        text: `${t.exportError} ${err instanceof Error ? err.message : String(err)}`,
-      });
+      showToast('error', `${t.exportError} ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }
@@ -422,6 +651,10 @@ export function ViewerApp() {
     });
   };
 
+  const handleSelectSearchHit = (hit: GlobalSearchHit) => {
+    openEntry(hit.entry, hit.turnIndex, true);
+  };
+
   const sharedProps: ShellSharedProps = {
     t,
     prefs,
@@ -431,19 +664,32 @@ export function ViewerApp() {
     externalPdf,
     clearExternalPdf,
     libraryEntries,
+    projects,
     activeEntryId,
-    onSelectLibraryEntry: (entry) => handleSelectLibraryEntry(entry, true),
-    onDeleteLibraryEntry: handleDeleteLibraryEntry,
+    onSelectLibraryEntry: (entry, turnIndex) => openEntry(entry, turnIndex, true),
+    onOpenGlobalSearch: () => setActiveModal({ kind: 'global-search' }),
+    onOpenExportModal: () => setActiveModal({ kind: 'export' }),
+    onOpenSettingsModal: () => setActiveModal({ kind: 'settings' }),
+    onOpenCreateProject: () => setActiveModal({ kind: 'create-project' }),
+    onOpenRenameProject: (project) => setActiveModal({ kind: 'rename-project', project }),
+    onRequestDeleteProject: (project) => setActiveModal({ kind: 'confirm-delete-project', project }),
+    onOpenRenameConversation: (entry) => setActiveModal({ kind: 'rename-conv', entry }),
+    onRenameActiveConversationInline: handleRenameActiveInline,
+    onOpenMoveToProject: (entry) => setActiveModal({ kind: 'move-conv', entry }),
+    onRequestDeleteConversation: (entry) => setActiveModal({ kind: 'confirm-delete-conv', entry }),
     canGoBack,
     canGoForward,
     onGoBack: handleGoBack,
     onGoForward: handleGoForward,
-    librarySearch,
-    setLibrarySearch,
-    chatSearch,
-    setChatSearch,
-    roleFilter,
-    setRoleFilter,
+    findQuery,
+    setFindQuery,
+    findMatches,
+    activeMatchIndex,
+    onNextMatch: handleNextMatch,
+    onPrevMatch: handlePrevMatch,
+    activeTurnIndex,
+    onJumpToTurn: handleJumpToTurn,
+    onCopyTurnLink: handleCopyTurnLink,
     viewMode,
     setViewMode,
     rawTab,
@@ -453,17 +699,12 @@ export function ViewerApp() {
     onCopyRaw: handleCopyRaw,
     selectedIds,
     toggleSelectMessage,
-    onSelectAll: () => doc && setSelectedIds(new Set(doc.messages.map((m) => m.id))),
-    onSelectNone: () => setSelectedIds(new Set()),
-    onSelectMatches: () => setSelectedIds(new Set(visibleMessages.map((m) => m.id))),
-    thoughtsExpanded,
-    setThoughtsExpanded,
     visibleMessages,
     onTriggerFilePicker: () => fileInputRef.current?.click(),
+    onTriggerOfficialFileToPdf: () => officialPdfInputRef.current?.click(),
     onDropFile: (file) => {
-      handleFileObject(file).catch(() => {});
+      handleFileObject(file, false).catch(() => {});
     },
-    onLoadSample: handleLoadSample,
     onExport: (format) => {
       handleExport(format).catch(() => {});
     },
@@ -473,22 +714,62 @@ export function ViewerApp() {
 
   return (
     <>
-      {/* Hidden universal file picker: intentionally NO `accept` attribute so Android/Fenix shows extensionless Drive files */}
+      {/* Hidden universal file picker (NO accept attribute so extensionless official AI Studio files show on all OS/Fenix) */}
       <input
         ref={fileInputRef}
         type="file"
         style={{ display: 'none' }}
         onChange={(e) => {
           const file = (e.target as HTMLInputElement).files?.[0];
-          if (file) handleFileObject(file);
+          if (file) handleFileObject(file, false);
           (e.target as HTMLInputElement).value = '';
         }}
       />
+      {/* Hidden file picker for Official extensionless file -> direct PDF export */}
+      <input
+        ref={officialPdfInputRef}
+        type="file"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const file = (e.target as HTMLInputElement).files?.[0];
+          if (file) handleFileObject(file, true);
+          (e.target as HTMLInputElement).value = '';
+        }}
+      />
+
       {prefs.themePreset === 'antigravity' ? (
         <AntigravityShell {...sharedProps} />
       ) : (
         <AiStudioShell {...sharedProps} />
       )}
+
+      <ViewerModals
+        modal={activeModal}
+        onClose={() => setActiveModal(null)}
+        t={t}
+        prefs={prefs}
+        updatePrefs={updatePrefs}
+        doc={doc}
+        libraryEntries={libraryEntries}
+        projects={projects}
+        selectedCount={selectedIds.size}
+        onSelectAll={() => doc && setSelectedIds(new Set(doc.messages.map((m) => m.id)))}
+        onSelectNone={() => setSelectedIds(new Set())}
+        onSelectSearchHit={handleSelectSearchHit}
+        onExport={(fmt) => {
+          handleExport(fmt).catch(() => {});
+        }}
+        onTriggerOfficialFileToPdf={() => officialPdfInputRef.current?.click()}
+        onCreateProject={handleCreateProject}
+        onRenameProject={handleRenameProject}
+        onDeleteProject={handleDeleteProject}
+        onRenameConversation={handleRenameConversation}
+        onMoveConversation={handleMoveConversation}
+        onDeleteConversation={handleDeleteConversation}
+        busy={busy}
+      />
+
+      {toast && <div class="vm-toast">{toast.text}</div>}
     </>
   );
 }

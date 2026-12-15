@@ -290,12 +290,17 @@ export function exportSelfContainedHtml(
 
   const embedDoc = { ...filtered, rawOriginal: undefined };
 
+  const titleText =
+    options.includeWatermark !== false
+      ? `${escapeHtml(filtered.title)} — AI Studio Exporter`
+      : escapeHtml(filtered.title);
+
   return `<!doctype html>
 <html lang="${options.locale}" data-style="${options.themePreset}" data-mode="${options.colorMode}">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${escapeHtml(filtered.title)} — AI Studio Exporter</title>
+  <title>${titleText}</title>
   <style>${STANDALONE_CSS}</style>
 </head>
 <body>

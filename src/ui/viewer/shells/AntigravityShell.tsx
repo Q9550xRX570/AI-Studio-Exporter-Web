@@ -1,10 +1,5 @@
 import { useMemo, useRef, useState } from 'preact/hooks';
-import { ExportFormat } from '../../../core/schema';
-import {
-  formatRelativeTime,
-  groupEntriesByProject,
-  searchLibraryEntries,
-} from '../../../core/library';
+import { formatRelativeTime } from '../../../core/library';
 import { mapDocumentToAntigravityView } from '../../mappers/mode-mappers';
 import { AgIcon, ExtensionMark } from '../../icons/antigravity-icons';
 import { CodeBlock, MarkdownRenderer } from '../../components/MarkdownRenderer';
@@ -19,17 +14,29 @@ export function AntigravityShell(props: ShellSharedProps) {
     externalPdf,
     clearExternalPdf,
     libraryEntries,
+    projects,
     activeEntryId,
     onSelectLibraryEntry,
-    onDeleteLibraryEntry,
+    onOpenGlobalSearch,
+    onOpenExportModal,
+    onOpenSettingsModal,
+    onOpenCreateProject,
+    onOpenRenameProject,
+    onRequestDeleteProject,
+    onOpenRenameConversation,
+    onOpenMoveToProject,
+    onRequestDeleteConversation,
     canGoBack,
     canGoForward,
     onGoBack,
     onGoForward,
-    librarySearch,
-    setLibrarySearch,
-    chatSearch,
-    setChatSearch,
+    findQuery,
+    setFindQuery,
+    findMatches,
+    activeMatchIndex,
+    onNextMatch,
+    onPrevMatch,
+    onCopyTurnLink,
     viewMode,
     setViewMode,
     rawTab,
@@ -39,93 +46,70 @@ export function AntigravityShell(props: ShellSharedProps) {
     onCopyRaw,
     selectedIds,
     toggleSelectMessage,
-    onSelectAll,
-    onSelectNone,
-    onSelectMatches,
-    thoughtsExpanded,
-    setThoughtsExpanded,
     visibleMessages,
     onTriggerFilePicker,
+    onTriggerOfficialFileToPdf,
     onDropFile,
-    onLoadSample,
-    onExport,
-    busy,
-    toast,
   } = props;
 
   const isNarrow = typeof window !== 'undefined' && window.innerWidth <= 900;
   const [sidebarOpen, setSidebarOpen] = useState(!isNarrow);
-  const [inspectorOpen, setInspectorOpen] = useState(false);
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [projectFilter, setProjectFilter] = useState<string | null>(null);
+  const [sortBy, setSortBy] = useState<'recent' | 'name'>('recent');
   const [dragging, setDragging] = useState(false);
   const [copiedTurnId, setCopiedTurnId] = useState<string | null>(null);
-
-  const searchInputRef = useRef<HTMLInputElement>(null);
-
-  const filteredLibrary = useMemo(() => {
-    const byQuery = searchLibraryEntries(libraryEntries, librarySearch);
-    if (!projectFilter) return byQuery;
-    return byQuery.filter((e) => e.project === projectFilter);
-  }, [libraryEntries, librarySearch, projectFilter]);
-
-  const projectGroups = useMemo(
-    () => groupEntriesByProject(filteredLibrary),
-    [filteredLibrary]
-  );
+  const findInputRef = useRef<HTMLInputElement>(null);
 
   const activeEntry = useMemo(
-    () => libraryEntries.find((e) => e.id === activeEntryId),
+    () => libraryEntries.find((e) => e.id === activeEntryId) ?? null,
     [libraryEntries, activeEntryId]
   );
 
+  const sortedProjects = useMemo(() => {
+    const copy = [...projects];
+    if (sortBy === 'name') {
+      copy.sort((a, b) => a.name.localeCompare(b.name));
+    } else {
+      copy.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    }
+    return copy;
+  }, [projects, sortBy]);
+
+  const sortedEntries = useMemo(() => {
+    const copy = [...libraryEntries];
+    if (sortBy === 'name') {
+      copy.sort((a, b) => a.title.localeCompare(b.title));
+    } else {
+      copy.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    }
+    return copy;
+  }, [libraryEntries, sortBy]);
+
+  const ungroupedConversations = useMemo(() => {
+    const projectIds = new Set(projects.map((p) => p.id));
+    return sortedEntries.filter((e) => !e.projectId || !projectIds.has(e.projectId));
+  }, [sortedEntries, projects]);
+
   const vm = useMemo(() => {
     if (!doc) return null;
-    return mapDocumentToAntigravityView(
-      doc,
-      visibleMessages,
-      {
-        includeThinking: prefs.exportOptions.includeThinking,
-        includeSystemInstruction: prefs.exportOptions.includeSystemInstruction,
-        includeRunSettings: prefs.exportOptions.includeRunSettings,
-        includeMetadata: prefs.exportOptions.includeMetadata,
-        includeAttachments: prefs.exportOptions.includeAttachments,
-      },
-      activeEntry?.project
-    );
-  }, [doc, visibleMessages, prefs.exportOptions, activeEntry]);
+    return mapDocumentToAntigravityView(doc, visibleMessages, {
+      includeThinking: prefs.exportOptions.includeThinking,
+      includeSystemInstruction: prefs.exportOptions.includeSystemInstruction,
+      includeRunSettings: prefs.exportOptions.includeRunSettings,
+      includeMetadata: prefs.exportOptions.includeMetadata,
+      includeAttachments: prefs.exportOptions.includeAttachments,
+    });
+  }, [doc, visibleMessages, prefs.exportOptions]);
 
-  const formatButtons: Array<{ id: ExportFormat; ext: string; desc: string }> = [
-    { id: 'pdf', ext: '.PDF', desc: t.formatPdfDesc },
-    { id: 'html', ext: '.HTML', desc: t.formatHtmlDesc },
-    { id: 'md', ext: '.MD', desc: t.formatMdDesc },
-    { id: 'txt', ext: '.TXT', desc: t.formatTxtDesc },
-    { id: 'json', ext: '.JSON', desc: t.formatJsonDesc },
-    { id: 'raw', ext: 'AI Studio', desc: t.formatRawDesc },
-    { id: 'zip', ext: '.ZIP', desc: t.formatZipDesc },
-  ];
+  const activeMatchTurnId = findMatches[activeMatchIndex]?.turnId;
 
-  const handleOpenSearch = () => {
-    setSidebarOpen(true);
-    setSearchOpen(true);
-    setTimeout(() => searchInputRef.current?.focus(), 20);
-  };
-
-  const handleCopyTurn = (id: string, text: string) => {
+  const handleCopyTurn = (id: string, markdown: string) => {
     if (!navigator.clipboard) return;
-    navigator.clipboard.writeText(text).then(() => {
+    navigator.clipboard.writeText(markdown).then(() => {
       setCopiedTurnId(id);
       setTimeout(() => setCopiedTurnId((cur) => (cur === id ? null : cur)), 1300);
     });
-  };
-
-  const closeMenus = () => {
-    setModeMenuOpen(false);
-    setMoreMenuOpen(false);
-    setSettingsOpen(false);
   };
 
   return (
@@ -133,11 +117,12 @@ export function AntigravityShell(props: ShellSharedProps) {
       class="ag-window"
       onClick={(e) => {
         if (!(e.target as HTMLElement).closest('.ag-popover-anchor')) {
-          closeMenus();
+          setModeMenuOpen(false);
+          setMoreMenuOpen(false);
         }
       }}
     >
-      {/* Top Strip (no OS window buttons) */}
+      {/* Top Strip (no OS window buttons, no right panel icon) */}
       <header class="ag-topbar">
         <div class="ag-topbar-left">
           <div class="ag-popover-anchor">
@@ -146,6 +131,7 @@ export function AntigravityShell(props: ShellSharedProps) {
               class="ag-mode-trigger"
               aria-haspopup="menu"
               aria-expanded={modeMenuOpen}
+              title={t.modeLabel}
               onClick={() => {
                 setModeMenuOpen((v) => !v);
                 setMoreMenuOpen(false);
@@ -177,7 +163,7 @@ export function AntigravityShell(props: ShellSharedProps) {
                     setModeMenuOpen(false);
                   }}
                 >
-                  <span>Google AI Studio</span>
+                  <span>AI Studio</span>
                 </button>
               </div>
             )}
@@ -215,13 +201,15 @@ export function AntigravityShell(props: ShellSharedProps) {
 
           <button
             type="button"
-            class={`ag-icon-btn ${searchOpen ? 'active' : ''}`}
-            title={t.searchPlaceholder}
-            aria-label={t.searchPlaceholder}
-            onClick={handleOpenSearch}
+            class="ag-icon-btn"
+            title={t.searchAllConversations}
+            aria-label={t.searchAllConversations}
+            onClick={onOpenGlobalSearch}
           >
             <AgIcon name="search" size={15} />
           </button>
+
+          {vm && <span class="ag-topbar-title">{vm.title}</span>}
         </div>
 
         <div class="ag-topbar-right">
@@ -231,7 +219,7 @@ export function AntigravityShell(props: ShellSharedProps) {
               class={`ag-icon-btn ${moreMenuOpen ? 'active' : ''}`}
               aria-haspopup="menu"
               aria-expanded={moreMenuOpen}
-              aria-label="More options"
+              aria-label="Conversation menu"
               onClick={() => {
                 setMoreMenuOpen((v) => !v);
                 setModeMenuOpen(false);
@@ -241,72 +229,101 @@ export function AntigravityShell(props: ShellSharedProps) {
             </button>
             {moreMenuOpen && (
               <div class="ag-menu ag-menu-right" role="menu">
-                <button
-                  type="button"
-                  role="menuitem"
-                  class="ag-menu-item"
-                  onClick={() => {
-                    onTriggerFilePicker();
-                    setMoreMenuOpen(false);
-                  }}
-                >
-                  <span>{t.chooseFile}</span>
-                  <AgIcon name="folder_open" size={13} />
-                </button>
-                {doc && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    class="ag-menu-item"
-                    onClick={() => {
-                      setViewMode(viewMode === 'ui' ? 'text' : 'ui');
-                      setMoreMenuOpen(false);
-                    }}
-                  >
-                    <span>{viewMode === 'ui' ? t.viewModeText : t.viewModeUi}</span>
-                    <AgIcon name="code" size={13} />
-                  </button>
+                {activeEntry && doc ? (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      class="ag-menu-item"
+                      onClick={() => {
+                        onOpenRenameConversation(activeEntry);
+                        setMoreMenuOpen(false);
+                      }}
+                    >
+                      <span>{t.rename}</span>
+                      <AgIcon name="pencil" size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      class="ag-menu-item"
+                      onClick={() => {
+                        onOpenMoveToProject(activeEntry);
+                        setMoreMenuOpen(false);
+                      }}
+                    >
+                      <span>{t.moveToProject}</span>
+                      <AgIcon name="folder" size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      class="ag-menu-item"
+                      onClick={() => {
+                        onOpenExportModal();
+                        setMoreMenuOpen(false);
+                      }}
+                    >
+                      <span>{t.exportSection}</span>
+                      <AgIcon name="download" size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      class="ag-menu-item"
+                      onClick={() => {
+                        setViewMode(viewMode === 'ui' ? 'text' : 'ui');
+                        setMoreMenuOpen(false);
+                      }}
+                    >
+                      <span>{viewMode === 'ui' ? t.viewModeText : t.viewModeUi}</span>
+                      <AgIcon name="code" size={13} />
+                    </button>
+                    <div class="ag-menu-divider" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      class="ag-menu-item danger"
+                      onClick={() => {
+                        onRequestDeleteConversation(activeEntry);
+                        setMoreMenuOpen(false);
+                      }}
+                    >
+                      <span>{t.deleteLabel}</span>
+                      <AgIcon name="trash" size={13} />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      class="ag-menu-item"
+                      onClick={() => {
+                        onTriggerFilePicker();
+                        setMoreMenuOpen(false);
+                      }}
+                    >
+                      <span>{t.importFile}</span>
+                      <AgIcon name="upload" size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      class="ag-menu-item"
+                      onClick={() => {
+                        onTriggerOfficialFileToPdf();
+                        setMoreMenuOpen(false);
+                      }}
+                    >
+                      <span>{t.officialFileToPdf}</span>
+                      <AgIcon name="download" size={13} />
+                    </button>
+                  </>
                 )}
-                <div class="ag-menu-divider" />
-                <button
-                  type="button"
-                  role="menuitem"
-                  class="ag-menu-item"
-                  onClick={() => {
-                    updatePrefs((p) => ({
-                      ...p,
-                      colorMode: p.colorMode === 'dark' ? 'light' : 'dark',
-                    }));
-                    setMoreMenuOpen(false);
-                  }}
-                >
-                  <span>{prefs.colorMode === 'dark' ? 'Light theme' : 'Dark theme'}</span>
-                  <AgIcon name={prefs.colorMode === 'dark' ? 'sun' : 'moon'} size={13} />
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  class="ag-menu-item"
-                  onClick={() => {
-                    updatePrefs((p) => ({ ...p, locale: p.locale === 'tr' ? 'en' : 'tr' }));
-                    setMoreMenuOpen(false);
-                  }}
-                >
-                  <span>Language: {prefs.locale.toUpperCase()}</span>
-                </button>
               </div>
             )}
           </div>
-
-          <button
-            type="button"
-            class={`ag-icon-btn ${inspectorOpen ? 'active' : ''}`}
-            title={t.exportSection}
-            aria-label={t.exportSection}
-            onClick={() => setInspectorOpen((v) => !v)}
-          >
-            <AgIcon name="panel_right" size={15} />
-          </button>
         </div>
       </header>
 
@@ -320,234 +337,174 @@ export function AntigravityShell(props: ShellSharedProps) {
               onClick={onTriggerFilePicker}
             >
               <AgIcon name="plus" size={14} />
-              <span>New Conversation</span>
-            </button>
-            <button
-              type="button"
-              class="ag-nav-row"
-              disabled
-              aria-disabled="true"
-              title="Read-only archive viewer"
-            >
-              <AgIcon name="clock" size={14} />
-              <span>Automations</span>
-            </button>
-            <button
-              type="button"
-              class="ag-nav-row"
-              disabled
-              aria-disabled="true"
-              title="Read-only archive viewer"
-            >
-              <AgIcon name="layout_grid" size={14} />
-              <span>Plugins</span>
+              <span>{t.importFile}</span>
             </button>
           </div>
 
-          {(searchOpen || librarySearch) && (
-            <div class="ag-search-box">
-              <AgIcon name="search" size={13} />
-              <input
-                ref={searchInputRef}
-                type="search"
-                class="ag-search-input"
-                placeholder={t.searchPlaceholder}
-                value={librarySearch}
-                onInput={(e) => setLibrarySearch((e.target as HTMLInputElement).value)}
-              />
-              {librarySearch && (
-                <button
-                  type="button"
-                  class="ag-section-action"
-                  aria-label="Clear search"
-                  onClick={() => setLibrarySearch('')}
-                >
-                  <AgIcon name="x" size={12} />
-                </button>
-              )}
-            </div>
-          )}
-
           <div class="ag-sidebar-scroll">
-            {/* Projects Section */}
+            {/* Projects (User Folders) */}
             <div>
               <div class="ag-section-head">
-                <span>Projects</span>
-                <button
-                  type="button"
-                  class="ag-section-action"
-                  title={projectFilter ? `Filter: ${projectFilter} (clear)` : 'Filter by project'}
-                  onClick={() => {
-                    if (projectFilter) {
-                      setProjectFilter(null);
-                    } else if (projectGroups.length > 0) {
-                      setProjectFilter(projectGroups[0].project);
-                    }
-                  }}
-                >
-                  <AgIcon name="filter" size={12} />
-                </button>
+                <span>{t.projects}</span>
+                <div class="ag-section-actions">
+                  <button
+                    type="button"
+                    class="ag-section-action"
+                    title={t.newProject}
+                    aria-label={t.newProject}
+                    onClick={onOpenCreateProject}
+                  >
+                    <AgIcon name="folder_plus" size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    class={`ag-section-action ${sortBy === 'name' ? 'active' : ''}`}
+                    title={sortBy === 'recent' ? t.sortRecent : t.sortByName}
+                    aria-label={sortBy === 'recent' ? t.sortRecent : t.sortByName}
+                    onClick={() => setSortBy((s) => (s === 'recent' ? 'name' : 'recent'))}
+                  >
+                    <AgIcon name="filter" size={12} />
+                  </button>
+                </div>
               </div>
 
-              {projectGroups.length === 0 ? (
-                <div class="ag-sidebar-empty">—</div>
-              ) : (
-                projectGroups.map((group) => (
-                  <div key={group.project} class="ag-project-group">
-                    <button
-                      type="button"
-                      class="ag-project-row"
-                      onClick={() =>
-                        setProjectFilter((cur) => (cur === group.project ? null : group.project))
-                      }
-                    >
-                      <AgIcon name="cloud" size={13} />
-                      <span class="ag-conv-title">{group.project}</span>
-                    </button>
-                    {group.entries.slice(0, 4).map((entry) => (
-                      <div
-                        key={`proj-${entry.id}`}
-                        class={`ag-conv-row indented ${entry.id === activeEntryId ? 'selected' : ''}`}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => onSelectLibraryEntry(entry)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            onSelectLibraryEntry(entry);
-                          }
-                        }}
-                      >
-                        <span class="ag-conv-title">{entry.title}</span>
-                        <span class="ag-conv-time">{formatRelativeTime(entry.updatedAt)}</span>
+              {sortedProjects.map((project) => {
+                const items = sortedEntries.filter((e) => e.projectId === project.id);
+                return (
+                  <div key={project.id} class="ag-project-group">
+                    <div class="ag-project-row">
+                      <AgIcon name="folder" size={13} />
+                      <span class="ag-conv-title">{project.name}</span>
+                      <div class="ag-row-hover-tools">
                         <button
                           type="button"
-                          class="ag-conv-delete"
-                          aria-label="Remove from history"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onDeleteLibraryEntry(entry.id);
-                          }}
+                          class="ag-section-action"
+                          title={t.rename}
+                          aria-label={t.rename}
+                          onClick={() => onOpenRenameProject(project)}
                         >
-                          <AgIcon name="trash" size={12} />
+                          <AgIcon name="pencil" size={11} />
+                        </button>
+                        <button
+                          type="button"
+                          class="ag-section-action"
+                          title={t.deleteLabel}
+                          aria-label={t.deleteLabel}
+                          onClick={() => onRequestDeleteProject(project)}
+                        >
+                          <AgIcon name="trash" size={11} />
                         </button>
                       </div>
-                    ))}
+                    </div>
+                    {items.map((entry) => {
+                      const relTime = entry.sourceDate ? formatRelativeTime(entry.sourceDate) : '';
+                      return (
+                        <div
+                          key={entry.id}
+                          class={`ag-conv-row indented ${entry.id === activeEntryId ? 'selected' : ''}`}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => {
+                            onSelectLibraryEntry(entry);
+                            if (isNarrow) setSidebarOpen(false);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              onSelectLibraryEntry(entry);
+                            }
+                          }}
+                        >
+                          <span class="ag-conv-title">{entry.title}</span>
+                          {relTime && <span class="ag-conv-time">{relTime}</span>}
+                          <div class="ag-row-hover-tools">
+                            <button
+                              type="button"
+                              class="ag-section-action"
+                              title={t.deleteLabel}
+                              aria-label={t.deleteLabel}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onRequestDeleteConversation(entry);
+                              }}
+                            >
+                              <AgIcon name="trash" size={11} />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                ))
-              )}
+                );
+              })}
             </div>
 
-            {/* Conversations Section */}
+            {/* Conversations (not in any project) */}
             <div>
               <div class="ag-section-head">
-                <span>Conversations</span>
+                <span>{t.conversations}</span>
                 <button
                   type="button"
                   class="ag-section-action"
-                  title={t.chooseFile}
-                  aria-label={t.chooseFile}
+                  title={t.importFile}
+                  aria-label={t.importFile}
                   onClick={onTriggerFilePicker}
                 >
                   <AgIcon name="plus" size={13} />
                 </button>
               </div>
 
-              {filteredLibrary.length === 0 ? (
+              {ungroupedConversations.length === 0 ? (
                 <div class="ag-sidebar-empty">{t.dropzoneSubtitle}</div>
               ) : (
-                filteredLibrary.map((entry) => (
-                  <div
-                    key={entry.id}
-                    class={`ag-conv-row ${entry.id === activeEntryId ? 'selected' : ''}`}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => onSelectLibraryEntry(entry)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
+                ungroupedConversations.map((entry) => {
+                  const relTime = entry.sourceDate ? formatRelativeTime(entry.sourceDate) : '';
+                  return (
+                    <div
+                      key={entry.id}
+                      class={`ag-conv-row ${entry.id === activeEntryId ? 'selected' : ''}`}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => {
                         onSelectLibraryEntry(entry);
-                      }
-                    }}
-                  >
-                    <span class="ag-conv-title">{entry.title}</span>
-                    <span class="ag-conv-time">{formatRelativeTime(entry.updatedAt)}</span>
-                    <button
-                      type="button"
-                      class="ag-conv-delete"
-                      aria-label="Remove from history"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDeleteLibraryEntry(entry.id);
+                        if (isNarrow) setSidebarOpen(false);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onSelectLibraryEntry(entry);
+                        }
                       }}
                     >
-                      <AgIcon name="trash" size={12} />
-                    </button>
-                  </div>
-                ))
+                      <span class="ag-conv-title">{entry.title}</span>
+                      {relTime && <span class="ag-conv-time">{relTime}</span>}
+                      <div class="ag-row-hover-tools">
+                        <button
+                          type="button"
+                          class="ag-section-action"
+                          title={t.deleteLabel}
+                          aria-label={t.deleteLabel}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onRequestDeleteConversation(entry);
+                          }}
+                        >
+                          <AgIcon name="trash" size={11} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
               )}
             </div>
           </div>
 
           {/* Pinned Settings Row */}
-          <div class="ag-sidebar-footer ag-popover-anchor">
-            <button
-              type="button"
-              class="ag-nav-row"
-              onClick={() => setSettingsOpen((v) => !v)}
-            >
+          <div class="ag-sidebar-footer">
+            <button type="button" class="ag-nav-row" onClick={onOpenSettingsModal}>
               <AgIcon name="settings" size={14} />
-              <span>Settings</span>
+              <span>{t.settings}</span>
             </button>
-            {settingsOpen && (
-              <div class="ag-menu ag-menu-up" role="menu">
-                <button
-                  type="button"
-                  class="ag-menu-item"
-                  onClick={() => {
-                    updatePrefs((p) => ({ ...p, themePreset: 'aistudio' }));
-                    setSettingsOpen(false);
-                  }}
-                >
-                  <span>Switch to AI Studio mode</span>
-                </button>
-                <button
-                  type="button"
-                  class="ag-menu-item"
-                  onClick={() => {
-                    updatePrefs((p) => ({
-                      ...p,
-                      colorMode: p.colorMode === 'dark' ? 'light' : 'dark',
-                    }));
-                    setSettingsOpen(false);
-                  }}
-                >
-                  <span>{prefs.colorMode === 'dark' ? 'Light theme' : 'Dark theme'}</span>
-                  <AgIcon name={prefs.colorMode === 'dark' ? 'sun' : 'moon'} size={13} />
-                </button>
-                <button
-                  type="button"
-                  class="ag-menu-item"
-                  onClick={() => {
-                    updatePrefs((p) => ({ ...p, locale: p.locale === 'tr' ? 'en' : 'tr' }));
-                    setSettingsOpen(false);
-                  }}
-                >
-                  <span>Language ({prefs.locale.toUpperCase()})</span>
-                </button>
-                <button
-                  type="button"
-                  class="ag-menu-item"
-                  onClick={() => {
-                    setInspectorOpen(true);
-                    setSettingsOpen(false);
-                  }}
-                >
-                  <span>{t.exportSection}</span>
-                  <AgIcon name="download" size={13} />
-                </button>
-              </div>
-            )}
           </div>
         </aside>
 
@@ -569,8 +526,8 @@ export function AntigravityShell(props: ShellSharedProps) {
           {externalPdf ? (
             <div class="ag-stream-scroll">
               <div class="ag-stream-inner">
-                <div class="ag-chat-bar" style={{ padding: '0 0 10px' }}>
-                  <h1 class="ag-chat-title">{externalPdf.filename}</h1>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>{externalPdf.filename}</span>
                   <button type="button" class="ag-subtle-btn" onClick={clearExternalPdf}>
                     {t.closePreview}
                   </button>
@@ -584,326 +541,240 @@ export function AntigravityShell(props: ShellSharedProps) {
               </div>
             </div>
           ) : !vm ? (
-            /* Empty State */
             <div class="ag-empty-stage">
               <ExtensionMark size={56} className="ag-empty-mark" />
-              <h1 class="ag-empty-greeting">
-                {prefs.locale === 'tr'
-                  ? 'Merhaba, hangi sohbeti inceleyelim?'
-                  : 'Hey, what should we inspect today?'}
-              </h1>
-              <div class="ag-empty-actions">
-                <button type="button" class="ag-subtle-btn" onClick={onTriggerFilePicker}>
-                  <AgIcon name="folder_open" size={14} />
-                  <span>{t.chooseFile}</span>
-                </button>
-                <button type="button" class="ag-subtle-btn" onClick={onLoadSample}>
-                  <span>{t.loadSample}</span>
-                </button>
-              </div>
+              <h1 class="ag-empty-greeting">{t.emptyPrompt}</h1>
             </div>
           ) : (
-            /* Active Conversation */
-            <>
-              <div class="ag-chat-bar">
-                <h1 class="ag-chat-title">{vm.title}</h1>
-                <div class="ag-chat-bar-actions">
-                  <div class="ag-search-box" style={{ marginBottom: 0, width: '190px' }}>
-                    <AgIcon name="search" size={12} />
-                    <input
-                      type="search"
-                      class="ag-search-input"
-                      placeholder={t.searchPlaceholder}
-                      value={chatSearch}
-                      onInput={(e) => setChatSearch((e.target as HTMLInputElement).value)}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    class={`ag-subtle-btn ${viewMode === 'ui' ? 'active' : ''}`}
-                    onClick={() => setViewMode('ui')}
-                  >
-                    {t.viewModeUi}
-                  </button>
-                  <button
-                    type="button"
-                    class={`ag-subtle-btn ${viewMode === 'text' ? 'active' : ''}`}
-                    onClick={() => setViewMode('text')}
-                  >
-                    {t.viewModeText}
-                  </button>
-                  <button
-                    type="button"
-                    class="ag-subtle-btn"
-                    onClick={() => setThoughtsExpanded((x) => !x)}
-                  >
-                    {thoughtsExpanded ? t.collapseThoughts : t.expandThoughts}
-                  </button>
-                  <button
-                    type="button"
-                    class={`ag-subtle-btn ${inspectorOpen ? 'active' : ''}`}
-                    onClick={() => setInspectorOpen((v) => !v)}
-                  >
-                    <AgIcon name="download" size={13} />
-                    <span>{t.exportSection}</span>
-                  </button>
-                </div>
-              </div>
-
-              <div class="ag-stream-scroll">
-                <div class="ag-stream-inner">
-                  {viewMode === 'ui' ? (
-                    <>
-                      {vm.systemInstruction && (
-                        <div class="ag-sys-block">
-                          <div class="ag-sys-label">{t.systemInstruction}</div>
-                          <MarkdownRenderer
-                            markdown={vm.systemInstruction}
-                            copyLabel={t.copy}
-                            copiedLabel={t.copied}
-                          />
-                        </div>
-                      )}
-
-                      {vm.turns.map((turn) => {
-                        const isSelected = selectedIds.has(turn.id);
-                        return (
-                          <article
-                            key={turn.id}
-                            class={`ag-turn ${turn.role === 'user' ? 'ag-turn-user' : 'ag-turn-model'} ${isSelected ? '' : 'unselected'}`}
-                          >
-                            <div class="ag-turn-meta-bar">
-                              <div class="ag-turn-left">
-                                <span class="ag-turn-role">
-                                  {turn.role === 'user'
-                                    ? t.userRole
-                                    : turn.role === 'system'
-                                      ? 'System'
-                                      : t.modelRole}
-                                </span>
-                                {turn.timestamp && (
-                                  <span class="ag-turn-timestamp">{turn.timestamp}</span>
-                                )}
-                                {turn.tokenCount !== undefined && (
-                                  <span class="ag-turn-timestamp">{turn.tokenCount} tok</span>
-                                )}
-                              </div>
-                              <div class="ag-turn-actions">
-                                <label
-                                  class="ag-section-action"
-                                  title={t.selectedCount}
-                                  style={{ width: 'auto', padding: '0 4px', gap: '4px' }}
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={isSelected}
-                                    onChange={() => toggleSelectMessage(turn.id)}
-                                    style={{ margin: 0, accentColor: 'var(--ag-accent-spark)' }}
-                                    aria-label={`Select message ${turn.index + 1}`}
-                                  />
-                                </label>
-                                <button
-                                  type="button"
-                                  class="ag-section-action"
-                                  title={t.copy}
-                                  onClick={() => handleCopyTurn(turn.id, turn.plainCopyText)}
-                                >
-                                  <AgIcon name={copiedTurnId === turn.id ? 'check' : 'copy'} size={13} />
-                                </button>
-                              </div>
-                            </div>
-
-                            {turn.thoughts.map((thoughtText, idx) => (
-                              <details
-                                key={`${turn.id}-th-${idx}`}
-                                class="ag-thought"
-                                open={thoughtsExpanded}
-                              >
-                                <summary class="ag-thought-summary">
-                                  <AgIcon name="chevron_right" size={13} className="ag-thought-chev" />
-                                  <span>{t.thinkingProcess}</span>
-                                </summary>
-                                <div class="ag-thought-body">
-                                  <MarkdownRenderer
-                                    markdown={thoughtText}
-                                    copyLabel={t.copy}
-                                    copiedLabel={t.copied}
-                                  />
-                                </div>
-                              </details>
-                            ))}
-
-                            {turn.textBlocks.map((txt, idx) => (
-                              <MarkdownRenderer
-                                key={`${turn.id}-txt-${idx}`}
-                                markdown={txt}
-                                copyLabel={t.copy}
-                                copiedLabel={t.copied}
-                              />
-                            ))}
-
-                            {turn.codeBlocks.map((cb, idx) => (
-                              <CodeBlock
-                                key={`${turn.id}-cb-${idx}`}
-                                code={cb.code}
-                                language={cb.language}
-                                copyLabel={t.copy}
-                                copiedLabel={t.copied}
-                              />
-                            ))}
-
-                            {turn.codeResults.map((cr, idx) => (
-                              <CodeBlock
-                                key={`${turn.id}-cr-${idx}`}
-                                code={cr.output}
-                                language={cr.outcome || 'output'}
-                                copyLabel={t.copy}
-                                copiedLabel={t.copied}
-                              />
-                            ))}
-
-                            {turn.attachments.map((att, idx) =>
-                              att.dataBase64 && att.mimeType.startsWith('image/') ? (
-                                <img
-                                  key={`${turn.id}-att-${idx}`}
-                                  class="att-image"
-                                  alt={att.name || 'attachment'}
-                                  src={`data:${att.mimeType};base64,${att.dataBase64}`}
-                                />
-                              ) : (
-                                <div key={`${turn.id}-att-${idx}`} class="att-chip">
-                                  <AgIcon name="paperclip" size={13} />
-                                  <span>
-                                    {att.name || att.mimeType}
-                                    {att.driveFileId ? ` (Drive: ${att.driveFileId})` : ''}
-                                  </span>
-                                </div>
-                              )
-                            )}
-                          </article>
-                        );
-                      })}
-                    </>
-                  ) : (
-                    <>
-                      <div class="ag-raw-tabs">
-                        {(
-                          [
-                            ['official', t.rawTabOfficial],
-                            ['clean', t.rawTabClean],
-                            ['markdown', t.rawTabMarkdown],
-                            ['txt', t.rawTabText],
-                            ['original', t.rawTabOriginal],
-                          ] as Array<[typeof rawTab, string]>
-                        ).map(([id, label]) => (
-                          <button
-                            key={id}
-                            type="button"
-                            class={`ag-subtle-btn ${rawTab === id ? 'active' : ''}`}
-                            onClick={() => setRawTab(id)}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                        <button
-                          type="button"
-                          class="ag-subtle-btn"
-                          style={{ marginLeft: 'auto' }}
-                          onClick={onCopyRaw}
-                        >
-                          <AgIcon name={copiedRaw ? 'check' : 'copy'} size={13} />
-                          <span>{copiedRaw ? t.copied : t.copy}</span>
-                        </button>
+            <div class="ag-stream-scroll">
+              <div class="ag-stream-inner">
+                {viewMode === 'ui' ? (
+                  <>
+                    {vm.systemInstruction && (
+                      <div class="ag-sys-block">
+                        <div class="ag-sys-label">{t.systemInstruction}</div>
+                        <MarkdownRenderer
+                          markdown={vm.systemInstruction}
+                          copyLabel={t.copy}
+                          copiedLabel={t.copied}
+                          highlightQuery={findQuery}
+                        />
                       </div>
-                      <pre class="ag-raw-pre">{rawTextOutput}</pre>
-                    </>
-                  )}
-                </div>
-              </div>
-            </>
-          )}
+                    )}
 
-          {/* Read-Only Centered Bottom Composer (~770px @ 1920) */}
-          {!externalPdf && (
-            <div class="ag-composer-wrap">
-              <div class="ag-composer-top-pills">
-                <button type="button" class="ag-context-pill" disabled aria-disabled="true">
-                  <AgIcon name="globe" size={12} />
-                  <span>Remote</span>
-                  <AgIcon name="chevron_down" size={11} />
-                </button>
-                <button type="button" class="ag-context-pill" disabled aria-disabled="true">
-                  <AgIcon name="cloud" size={12} />
-                  <span>{vm?.projectLabel || 'Archive'}</span>
-                  <AgIcon name="chevron_down" size={11} />
-                </button>
-                <button type="button" class="ag-context-pill" disabled aria-disabled="true">
-                  <AgIcon name="git_branch" size={12} />
-                  <span>Repo default</span>
-                  <AgIcon name="chevron_down" size={11} />
-                </button>
-              </div>
+                    {vm.turns.map((turn) => {
+                      const isSelected = selectedIds.has(turn.id);
+                      const isActiveMatch = activeMatchTurnId === turn.id;
+                      return (
+                        <article
+                          key={turn.id}
+                          data-turn-index={turn.index}
+                          data-turn-id={turn.id}
+                          class={`ag-turn ${turn.role === 'user' ? 'ag-turn-user' : 'ag-turn-model'} ${isSelected ? '' : 'unselected'} ${isActiveMatch ? 'turn-active-match' : ''}`}
+                        >
+                          <div class="ag-turn-meta-bar">
+                            <div class="ag-turn-left">
+                              <span class="ag-turn-role">
+                                {turn.role === 'user'
+                                  ? t.userRole
+                                  : turn.role === 'system'
+                                    ? 'System'
+                                    : t.modelRole}
+                              </span>
+                              {turn.timestamp && (
+                                <span class="ag-turn-timestamp">{turn.timestamp}</span>
+                              )}
+                              {turn.tokenCount !== undefined && (
+                                <span class="ag-turn-timestamp">
+                                  {turn.tokenCount.toLocaleString()} tokens
+                                </span>
+                              )}
+                            </div>
+                            <div class="ag-turn-actions">
+                              <label
+                                class="ag-section-action"
+                                title={t.selectedCount}
+                                style={{ width: 'auto', padding: '0 4px' }}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={isSelected}
+                                  onChange={() => toggleSelectMessage(turn.id)}
+                                  style={{ margin: 0, accentColor: 'var(--ag-accent-spark)' }}
+                                  aria-label={`Select turn ${turn.index + 1}`}
+                                />
+                              </label>
+                              <button
+                                type="button"
+                                class="ag-section-action"
+                                title={t.copyLinkToTurn}
+                                aria-label={t.copyLinkToTurn}
+                                onClick={() => onCopyTurnLink(turn.index)}
+                              >
+                                <AgIcon name="link" size={12} />
+                              </button>
+                              <button
+                                type="button"
+                                class="ag-section-action"
+                                title={t.copy}
+                                aria-label={t.copy}
+                                onClick={() => handleCopyTurn(turn.id, turn.markdownCopyText)}
+                              >
+                                <AgIcon name={copiedTurnId === turn.id ? 'check' : 'copy'} size={13} />
+                              </button>
+                            </div>
+                          </div>
 
-              <div class="ag-composer-box">
-                <textarea
-                  class="ag-composer-input"
-                  rows={1}
-                  disabled
-                  readOnly
-                  aria-label="Read-only conversation viewer input"
-                  placeholder="Ask anything, @ to mention, / for actions"
-                />
-                <div class="ag-composer-footer">
-                  <div class="ag-composer-left">
-                    <button
-                      type="button"
-                      class="ag-icon-btn"
-                      disabled
-                      aria-disabled="true"
-                      aria-label="Add attachment (disabled)"
-                    >
-                      <AgIcon name="plus" size={15} />
-                    </button>
-                    {vm?.modelLabel && (
+                          {turn.thoughts.map((thoughtText, idx) => (
+                            <details key={`${turn.id}-th-${idx}`} class="ag-thought">
+                              <summary class="ag-thought-summary">
+                                <AgIcon name="chevron_right" size={13} className="ag-thought-chev" />
+                                <span>{t.thinkingProcess}</span>
+                              </summary>
+                              <div class="ag-thought-body">
+                                <MarkdownRenderer
+                                  markdown={thoughtText}
+                                  copyLabel={t.copy}
+                                  copiedLabel={t.copied}
+                                  highlightQuery={findQuery}
+                                />
+                              </div>
+                            </details>
+                          ))}
+
+                          {turn.textBlocks.map((txt, idx) => (
+                            <MarkdownRenderer
+                              key={`${turn.id}-txt-${idx}`}
+                              markdown={txt}
+                              copyLabel={t.copy}
+                              copiedLabel={t.copied}
+                              highlightQuery={findQuery}
+                            />
+                          ))}
+
+                          {turn.codeBlocks.map((cb, idx) => (
+                            <CodeBlock
+                              key={`${turn.id}-cb-${idx}`}
+                              code={cb.code}
+                              language={cb.language}
+                              copyLabel={t.copy}
+                              copiedLabel={t.copied}
+                              highlightQuery={findQuery}
+                            />
+                          ))}
+
+                          {turn.codeResults.map((cr, idx) => (
+                            <CodeBlock
+                              key={`${turn.id}-cr-${idx}`}
+                              code={cr.output}
+                              language={cr.outcome || 'output'}
+                              copyLabel={t.copy}
+                              copiedLabel={t.copied}
+                              highlightQuery={findQuery}
+                            />
+                          ))}
+
+                          {turn.attachments.map((att, idx) =>
+                            att.dataBase64 && att.mimeType.startsWith('image/') ? (
+                              <img
+                                key={`${turn.id}-att-${idx}`}
+                                class="att-image"
+                                alt={att.name || 'attachment'}
+                                src={`data:${att.mimeType};base64,${att.dataBase64}`}
+                              />
+                            ) : (
+                              <div key={`${turn.id}-att-${idx}`} class="att-chip">
+                                <AgIcon name="paperclip" size={13} />
+                                <span>
+                                  {att.name || att.mimeType}
+                                  {att.driveFileId ? ` (Drive: ${att.driveFileId})` : ''}
+                                </span>
+                              </div>
+                            )
+                          )}
+                        </article>
+                      );
+                    })}
+                  </>
+                ) : (
+                  <>
+                    <div class="ag-raw-tabs">
+                      {(
+                        [
+                          ['official', t.rawTabOfficial],
+                          ['clean', t.rawTabClean],
+                          ['markdown', t.rawTabMarkdown],
+                          ['txt', t.rawTabText],
+                          ['original', t.rawTabOriginal],
+                        ] as Array<[typeof rawTab, string]>
+                      ).map(([id, label]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          class={`ag-subtle-btn ${rawTab === id ? 'active' : ''}`}
+                          onClick={() => setRawTab(id)}
+                        >
+                          {label}
+                        </button>
+                      ))}
                       <button
                         type="button"
-                        class="ag-composer-chip"
-                        disabled
-                        aria-disabled="true"
+                        class="ag-subtle-btn"
+                        style={{ marginLeft: 'auto' }}
+                        onClick={onCopyRaw}
                       >
-                        <AgIcon name="sparkles" size={13} className="ag-spark-icon" />
-                        <span>{vm.modelLabel}</span>
-                        <AgIcon name="chevron_down" size={12} />
+                        <AgIcon name={copiedRaw ? 'check' : 'copy'} size={12} />
+                        <span>{copiedRaw ? t.copied : t.copy}</span>
                       </button>
-                    )}
+                    </div>
+                    <pre class="ag-raw-pre">{rawTextOutput}</pre>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Bottom Message Box (~770px) — Repurposed as Find-in-Conversation */}
+          {!externalPdf && vm && viewMode === 'ui' && (
+            <div class="ag-composer-wrap">
+              <div class="ag-composer-box">
+                <input
+                  ref={findInputRef}
+                  type="text"
+                  class="ag-composer-input"
+                  placeholder={t.searchThisConversation}
+                  aria-label={t.searchThisConversation}
+                  value={findQuery}
+                  onInput={(e) => setFindQuery((e.target as HTMLInputElement).value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      if (e.shiftKey) onPrevMatch();
+                      else onNextMatch();
+                    }
+                  }}
+                />
+                <div class="ag-composer-bottom">
+                  <div class="ag-composer-left">
+                    {vm.modelLabel && <span class="ag-model-plain-label">{vm.modelLabel}</span>}
                   </div>
                   <div class="ag-composer-right">
-                    <button
-                      type="button"
-                      class="ag-composer-chip"
-                      disabled
-                      aria-disabled="true"
-                    >
-                      <AgIcon name="zap" size={12} />
-                      <span>Turbo</span>
-                    </button>
-                    <button
-                      type="button"
-                      class="ag-icon-btn"
-                      disabled
-                      aria-disabled="true"
-                      aria-label="Microphone (disabled)"
-                    >
-                      <AgIcon name="mic" size={15} />
-                    </button>
+                    {findQuery.trim() && (
+                      <span class="ag-match-counter">
+                        {findMatches.length > 0
+                          ? `${activeMatchIndex + 1} / ${findMatches.length}`
+                          : '0 / 0'}
+                      </span>
+                    )}
                     <button
                       type="button"
                       class="ag-send-btn"
-                      disabled
-                      aria-disabled="true"
-                      aria-label="Send (disabled)"
+                      disabled={findMatches.length === 0}
+                      title={t.nextMatch}
+                      aria-label={t.nextMatch}
+                      onClick={onNextMatch}
                     >
-                      <AgIcon name="arrow_up" size={14} />
+                      <AgIcon name="arrow_down" size={14} />
                     </button>
                   </div>
                 </div>
@@ -911,194 +782,6 @@ export function AntigravityShell(props: ShellSharedProps) {
             </div>
           )}
         </main>
-
-        {/* Right Export & Content Filters Inspector */}
-        {inspectorOpen && (
-          <aside class="ag-inspector" aria-label={t.exportSection}>
-            <div class="ag-inspector-sec">
-              <div class="ag-section-head" style={{ padding: 0 }}>
-                <span class="ag-inspector-title">{t.contentOptions}</span>
-                <button
-                  type="button"
-                  class="ag-section-action"
-                  aria-label="Close panel"
-                  onClick={() => setInspectorOpen(false)}
-                >
-                  <AgIcon name="x" size={13} />
-                </button>
-              </div>
-              <label class="ag-check-row">
-                <input
-                  type="checkbox"
-                  checked={prefs.exportOptions.includeThinking}
-                  onChange={(e) =>
-                    updatePrefs((p) => ({
-                      ...p,
-                      exportOptions: {
-                        ...p.exportOptions,
-                        includeThinking: (e.target as HTMLInputElement).checked,
-                      },
-                    }))
-                  }
-                />
-                <span>{t.includeThinking}</span>
-              </label>
-              <label class="ag-check-row">
-                <input
-                  type="checkbox"
-                  checked={prefs.exportOptions.includeSystemInstruction}
-                  onChange={(e) =>
-                    updatePrefs((p) => ({
-                      ...p,
-                      exportOptions: {
-                        ...p.exportOptions,
-                        includeSystemInstruction: (e.target as HTMLInputElement).checked,
-                      },
-                    }))
-                  }
-                />
-                <span>{t.includeSystem}</span>
-              </label>
-              <label class="ag-check-row">
-                <input
-                  type="checkbox"
-                  checked={prefs.exportOptions.includeRunSettings}
-                  onChange={(e) =>
-                    updatePrefs((p) => ({
-                      ...p,
-                      exportOptions: {
-                        ...p.exportOptions,
-                        includeRunSettings: (e.target as HTMLInputElement).checked,
-                      },
-                    }))
-                  }
-                />
-                <span>{t.includeParams}</span>
-              </label>
-              <label class="ag-check-row">
-                <input
-                  type="checkbox"
-                  checked={prefs.exportOptions.includeMetadata}
-                  onChange={(e) =>
-                    updatePrefs((p) => ({
-                      ...p,
-                      exportOptions: {
-                        ...p.exportOptions,
-                        includeMetadata: (e.target as HTMLInputElement).checked,
-                      },
-                    }))
-                  }
-                />
-                <span>{t.includeMetadata}</span>
-              </label>
-              <label class="ag-check-row">
-                <input
-                  type="checkbox"
-                  checked={prefs.exportOptions.includeAttachments}
-                  onChange={(e) =>
-                    updatePrefs((p) => ({
-                      ...p,
-                      exportOptions: {
-                        ...p.exportOptions,
-                        includeAttachments: (e.target as HTMLInputElement).checked,
-                      },
-                    }))
-                  }
-                />
-                <span>{t.includeAttachments}</span>
-              </label>
-            </div>
-
-            {doc && (
-              <div class="ag-inspector-sec">
-                <div class="ag-inspector-title">
-                  {selectedIds.size} / {doc.messages.length} {t.selectedCount}
-                </div>
-                <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                  <button type="button" class="ag-subtle-btn" onClick={onSelectAll}>
-                    {t.selectAll}
-                  </button>
-                  <button type="button" class="ag-subtle-btn" onClick={onSelectNone}>
-                    {t.selectNone}
-                  </button>
-                  <button type="button" class="ag-subtle-btn" onClick={onSelectMatches}>
-                    {t.selectMatches}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <div class="ag-inspector-sec">
-              <div class="ag-inspector-title">{t.exportSection}</div>
-              <div class="ag-export-grid">
-                <select
-                  class="ag-select"
-                  value={prefs.exportOptions.markdownStyle}
-                  onChange={(e) =>
-                    updatePrefs((p) => ({
-                      ...p,
-                      exportOptions: {
-                        ...p.exportOptions,
-                        markdownStyle: (e.target as HTMLSelectElement).value as
-                          | 'standard'
-                          | 'obsidian',
-                      },
-                    }))
-                  }
-                >
-                  <option value="standard">MD: {t.mdStandard}</option>
-                  <option value="obsidian">MD: {t.mdObsidian}</option>
-                </select>
-                <select
-                  class="ag-select"
-                  value={prefs.exportOptions.pdfMode}
-                  onChange={(e) =>
-                    updatePrefs((p) => ({
-                      ...p,
-                      exportOptions: {
-                        ...p.exportOptions,
-                        pdfMode: (e.target as HTMLSelectElement).value as 'direct' | 'print',
-                      },
-                    }))
-                  }
-                >
-                  <option value="direct">{t.pdfDirect}</option>
-                  <option value="print">{t.pdfPrint}</option>
-                </select>
-              </div>
-              <div class="ag-export-grid">
-                {formatButtons.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    class="ag-export-btn"
-                    disabled={!doc || busy}
-                    onClick={() => onExport(f.id)}
-                  >
-                    <span class="ag-export-ext">{f.ext}</span>
-                    <span class="ag-export-desc">{f.desc}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {toast && (
-              <div
-                class="ag-sys-block"
-                style={{
-                  borderColor:
-                    toast.kind === 'error'
-                      ? 'var(--ag-danger)'
-                      : toast.kind === 'ok'
-                        ? 'var(--ag-success)'
-                        : undefined,
-                }}
-              >
-                {toast.text}
-              </div>
-            )}
-          </aside>
-        )}
       </div>
     </div>
   );
