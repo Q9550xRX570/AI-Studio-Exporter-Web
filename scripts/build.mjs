@@ -39,6 +39,13 @@ async function buildTarget(target) {
           popup: path.join(rootDir, 'popup.html'),
           viewer: path.join(rootDir, 'viewer.html'),
         },
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules')) {
+              return 'vendor';
+            }
+          },
+        },
       },
     },
   });

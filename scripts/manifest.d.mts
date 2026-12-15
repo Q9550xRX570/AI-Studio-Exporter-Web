@@ -18,7 +18,11 @@ export interface ExtensionManifest {
     persistent?: boolean;
   };
   browser_specific_settings?: {
-    gecko?: { id: string; strict_min_version: string };
+    gecko?: {
+      id: string;
+      strict_min_version: string;
+      data_collection_permissions?: { required: string[] };
+    };
     gecko_android?: { strict_min_version: string };
   };
 }

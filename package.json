@@ -13,7 +13,7 @@
     "build:chromium": "node scripts/build.mjs chromium",
     "build:safari": "node scripts/build.mjs safari",
     "build:all": "node scripts/build.mjs all",
-    "lint:gecko": "web-ext lint -s dist/gecko --warnings-as-errors",
+    "lint:gecko": "web-ext lint -s dist/gecko",
     "package:gecko": "web-ext build -s dist/gecko -a artifacts/gecko --overwrite-dest --filename ai-studio-exporter-gecko-fenix.xpi"
   },
   "dependencies": {

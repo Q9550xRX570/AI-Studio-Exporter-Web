@@ -145,6 +145,9 @@ describe('Exporters, filtering, PDF engine, and multi-browser manifests', () => 
     expect(gecko.browser_specific_settings?.gecko?.id).toBe(
       'ai-studio-exporter@q9550xrx570.github.io'
     );
+    expect(gecko.browser_specific_settings?.gecko?.data_collection_permissions).toEqual({
+      required: ['none'],
+    });
     expect(gecko.browser_specific_settings?.gecko_android?.strict_min_version).toBe('128.0');
 
     const chromium = generateManifest('chromium', '1.0.0');

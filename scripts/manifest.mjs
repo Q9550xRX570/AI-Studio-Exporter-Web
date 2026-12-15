@@ -60,6 +60,9 @@ export function generateManifest(target, version) {
         gecko: {
           id: 'ai-studio-exporter@q9550xrx570.github.io',
           strict_min_version: '128.0',
+          data_collection_permissions: {
+            required: ['none'],
+          },
         },
         gecko_android: {
           strict_min_version: '128.0',
