@@ -6,7 +6,7 @@ import {
   UserPreferences,
   extractPlainTextFromParts,
 } from '../../core/schema';
-import { importConversationFromBytes, ImportResult } from '../../core/importers';
+import { importConversationFromBytes, importConversationFromBytesAsync } from '../../core/importers';
 import {
   downloadConversationExport,
   exportAiStudioRawJson,
@@ -30,6 +30,12 @@ const SESSION_DOC_KEY = 'pending_studio_session';
 type ViewMode = 'ui' | 'text';
 type RawTab = 'official' | 'clean' | 'markdown' | 'txt' | 'original';
 
+interface ExternalPdfState {
+  filename: string;
+  blobUrl: string;
+  pageCount?: number;
+}
+
 const SAMPLE_OFFICIAL_RAW = {
   runSettings: {
     model: 'models/gemini-2.5-pro',
@@ -50,19 +56,19 @@ const SAMPLE_OFFICIAL_RAW = {
     chunks: [
       {
         role: 'user',
-        text: 'Firefox Android (Fenix) üzerinde Türkçe karakter destekli PDF dışa aktarma neden özel bir yaklaşım gerektiriyor?',
+        text: 'Firefox Android (Fenix) üzerinde Türkçe karakter ve renkli emoji 🚀✨🇹🇷 destekli PDF dışa aktarma nasıl çalışır?',
         tokenCount: 24,
         createTime: '2026-12-15T12:00:00Z',
       },
       {
         role: 'model',
         isThought: true,
-        text: 'Kullanıcı Firefox Android (Fenix) üzerindeki PDF dışa aktarma kısıtlarını soruyor.\n1. tabs.saveAsPDF() Android sürümünde mevcut değil.\n2. html2canvas mobil belleği tüketir ve metin seçilemez.\n3. pdf-lib + yerel gömülü TTF font (Liberation/Noto) ile metin seçilebilir ve Türkçe uyumlu PDF üretilebilir.',
+        text: 'Kullanıcı Firefox Android (Fenix) üzerindeki PDF dışa aktarma kısıtlarını soruyor.\n1. tabs.saveAsPDF() Android sürümünde mevcut değil.\n2. pdf-lib + yerel gömülü TTF font (Liberation) + tarayıcı içi Canvas renkli emoji PNG gömme ile hem Türkçe karakterler hem renkli emojiler kusursuz görünür.',
         createTime: '2026-12-15T12:00:03Z',
       },
       {
         role: 'model',
-        text: '### Fenix Android İçin Doğrudan PDF Mimarisi\n\nFirefox Android (Fenix) masaüstündeki `browser.tabs.saveAsPDF()` API\'sini desteklemez. Bu nedenle en güvenilir yöntem:\n\n- **İstemci tarafı gerçek PDF üretimi (`pdf-lib` + `fontkit`)**: Gömülü **Liberation Sans / Mono** TTF fontlarıyla `ğ, ü, ş, ı, İ, ö, ç` karakterleri kusursuz işlenir.\n- **Metin seçilebilir & hafif**: Görüntü tabanlı PDF\'ler gibi belleği şişirmez.\n\n```ts\nconst pdf = await PDFDocument.create();\npdf.registerFontkit(fontkit);\nconst font = await pdf.embedFont(liberationSansBytes, { subset: true });\n```\n\nMasaüstünde ise dilersen tarayıcının yerel **Yazdır -> PDF Kaydet** modunu da seçebilirsin.',
+        text: '### Fenix Android İçin Doğrudan PDF Mimarisi ✅\n\nFirefox Android (Fenix) masaüstündeki `browser.tabs.saveAsPDF()` API\'sini desteklemez. Bu nedenle en güvenilir yöntem:\n\n- **İstemci tarafı gerçek PDF üretimi (`pdf-lib` + `fontkit`)**: Gömülü **Liberation Sans / Mono** TTF fontlarıyla `ğ, ü, ş, ı, İ, ö, ç` karakterleri kusursuz işlenir.\n- **Renkli Emoji & Kayıpsız Yeniden Açma**: Emojiler (🚀, 💡, 🎯, 🇹🇷) yüksek çözünürlüklü satır içi PNG olarak gömülür ve sohbet verisi PDF içine kayıpsız eklenir!\n\n```ts\nconst pdf = await PDFDocument.create();\npdf.registerFontkit(fontkit);\nconst font = await pdf.embedFont(liberationSansBytes, { subset: true });\n```\n\nMasaüstünde ise dilersen tarayıcının yerel **PDF: Yazdır** modunu da seçebilirsin.',
         tokenCount: 148,
         createTime: '2026-12-15T12:00:08Z',
       },
@@ -73,6 +79,7 @@ const SAMPLE_OFFICIAL_RAW = {
 export function ViewerApp() {
   const [prefs, setPrefs] = useState<UserPreferences>(getDefaultPreferences);
   const [doc, setDoc] = useState<ConversationDocument | null>(null);
+  const [externalPdf, setExternalPdf] = useState<ExternalPdfState | null>(null);
   const [detectedFormat, setDetectedFormat] = useState<string>('');
   const [originalFileText, setOriginalFileText] = useState<string>('');
   const [viewMode, setViewMode] = useState<ViewMode>('ui');
@@ -93,6 +100,14 @@ export function ViewerApp() {
   useEffect(() => {
     applyThemeAttributes(prefs.themePreset, prefs.colorMode, prefs.locale);
   }, [prefs.themePreset, prefs.colorMode, prefs.locale]);
+
+  useEffect(() => {
+    return () => {
+      if (externalPdf?.blobUrl) {
+        URL.revokeObjectURL(externalPdf.blobUrl);
+      }
+    };
+  }, [externalPdf]);
 
   useEffect(() => {
     let alive = true;
@@ -128,11 +143,19 @@ export function ViewerApp() {
     };
   }, []);
 
+  const clearExternalPdf = () => {
+    setExternalPdf((prev) => {
+      if (prev?.blobUrl) URL.revokeObjectURL(prev.blobUrl);
+      return null;
+    });
+  };
+
   const applyLoadedDocument = (
     loadedDoc: ConversationDocument,
     formatLabel: string,
     rawText: string
   ) => {
+    clearExternalPdf();
     setDoc(loadedDoc);
     setDetectedFormat(formatLabel);
     setOriginalFileText(rawText);
@@ -154,8 +177,38 @@ export function ViewerApp() {
     setBusy(true);
     try {
       const buf = await file.arrayBuffer();
-      const result: ImportResult = importConversationFromBytes(new Uint8Array(buf), file.name);
-      applyLoadedDocument(result.document, result.detectedFormat, result.rawText);
+      const outcome = await importConversationFromBytesAsync(new Uint8Array(buf), file.name);
+
+      if (window.location.search) {
+        try {
+          window.history.replaceState(null, '', window.location.pathname);
+        } catch {
+          // ignore history restrictions
+        }
+      }
+
+      if (outcome.kind === 'external-pdf') {
+        setDoc(null);
+        setDetectedFormat('external-pdf');
+        setOriginalFileText('');
+        const blob = new Blob([outcome.pdfBytes as unknown as BlobPart], {
+          type: 'application/pdf',
+        });
+        const blobUrl = URL.createObjectURL(blob);
+        setExternalPdf((prev) => {
+          if (prev?.blobUrl) URL.revokeObjectURL(prev.blobUrl);
+          return {
+            filename: file.name,
+            blobUrl,
+            pageCount: outcome.pageCount,
+          };
+        });
+        setToast(null);
+        setSidebarOpen(false);
+        return;
+      }
+
+      applyLoadedDocument(outcome.document, outcome.detectedFormat, outcome.rawText);
       setSidebarOpen(false);
     } catch (err) {
       setToast({
@@ -472,7 +525,7 @@ export function ViewerApp() {
               {t.exportSection}
               {doc ? ` (${selectedIds.size}/${doc.messages.length})` : ''}
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', marginBottom: '8px' }}>
+            <div class="select-grid" style={{ marginBottom: '8px' }}>
               <select
                 class="select"
                 value={prefs.exportOptions.markdownStyle}
@@ -556,7 +609,33 @@ export function ViewerApp() {
         </aside>
 
         <main class="studio-content">
-          {!doc ? (
+          {externalPdf ? (
+            <div>
+              <div
+                class="toolbar-row"
+                style={{ justifyContent: 'space-between', alignItems: 'center' }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <h1 style={{ margin: 0, fontSize: '18px' }}>{externalPdf.filename}</h1>
+                  <span class="badge badge-accent">PDF</span>
+                  {externalPdf.pageCount && (
+                    <span class="badge">{externalPdf.pageCount} p.</span>
+                  )}
+                </div>
+                <button type="button" class="btn btn-sm" onClick={clearExternalPdf}>
+                  {t.closePreview}
+                </button>
+              </div>
+              <div class="status-banner" style={{ marginBottom: '12px' }}>
+                {t.externalPdfNotice}
+              </div>
+              <iframe
+                class="pdf-preview-frame"
+                title={externalPdf.filename}
+                src={externalPdf.blobUrl}
+              />
+            </div>
+          ) : !doc ? (
             <div
               class={`dropzone dropzone-hero ${dragging ? 'dragging' : ''}`}
               onDragOver={(e) => {

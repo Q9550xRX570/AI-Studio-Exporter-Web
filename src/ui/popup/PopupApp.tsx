@@ -363,7 +363,7 @@ export function PopupApp() {
           </label>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', marginTop: '8px' }}>
+        <div class="select-grid" style={{ marginTop: '8px' }}>
           <select
             class="select"
             aria-label={t.markdownStyle}

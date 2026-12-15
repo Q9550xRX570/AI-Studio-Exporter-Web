@@ -6,18 +6,24 @@ import { ConversationDocument, DEFAULT_EXPORT_OPTIONS } from '../src/core/schema
 import { filterConversation } from '../src/core/exporters/filter';
 import { exportMarkdown } from '../src/core/exporters/markdown';
 import { exportSelfContainedHtml } from '../src/core/exporters/html';
-import { exportPdfDirect, PdfFontBundle } from '../src/core/exporters/pdf';
+import {
+  exportPdfDirect,
+  isEmojiGrapheme,
+  PdfFontBundle,
+  segmentGraphemes,
+} from '../src/core/exporters/pdf';
 import { generateExportArtifact } from '../src/core/exporters';
 import { generateManifest } from '../scripts/manifest.mjs';
 
 // Valid 1x1 PNG pixel in base64
 const TINY_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const TINY_PNG_BYTES = Uint8Array.from(atob(TINY_PNG_BASE64), (c) => c.charCodeAt(0));
 
 const TEST_DOC: ConversationDocument = {
   schemaVersion: 'aistudio-exporter/v1',
   id: 'doc-test-1',
-  title: 'Türkçe Karakter Testi: ğĞüÜşŞıİöÖçÇ',
+  title: 'Türkçe Karakter Testi: ğĞüÜşŞıİöÖçÇ 🚀',
   source: 'aistudio-live',
   exportedAt: '2026-12-15T14:00:00Z',
   systemInstruction: 'Her zaman açık kaynak ve ücretsiz çözümler öner.',
@@ -35,7 +41,7 @@ const TEST_DOC: ConversationDocument = {
       timestamp: '2026-12-15T13:59:00Z',
       tokenCount: 12,
       parts: [
-        { type: 'text', text: 'Merhaba! Şu resmi ve kodu incele: 🚀' },
+        { type: 'text', text: 'Merhaba! Şu resmi, bayrağı 🇹🇷 ve emojileri 🚀🚀✅ incele!' },
         {
           type: 'attachment',
           mimeType: 'image/png',
@@ -51,7 +57,7 @@ const TEST_DOC: ConversationDocument = {
       timestamp: '2026-12-15T13:59:05Z',
       tokenCount: 55,
       parts: [
-        { type: 'thought', text: 'İçsel değerlendirme: ğüşıİöç karakterleri test ediliyor.' },
+        { type: 'thought', text: 'İçsel değerlendirme: ğüşıİöç karakterleri ve 👨‍💻 test ediliyor.' },
         {
           type: 'text',
           text: 'İşte TypeScript örneği:\n\n```ts\nconst selam = "Merhaba Dünya";\nconsole.log(selam);\n```',
@@ -120,15 +126,45 @@ describe('Exporters, filtering, PDF engine, and multi-browser manifests', () => 
     expect(standard).toContain('<details>');
   });
 
-  it('generates a valid searchable Unicode Turkish PDF with embedded PNG image (Fenix-ready)', async () => {
+  it('segments multi-codepoint emojis intact and distinguishes them from Turkish letters', () => {
+    const segs = segmentGraphemes('ğİ🚀🇹🇷👨‍💻✅');
+    expect(segs).toEqual(['ğ', 'İ', '🚀', '🇹🇷', '👨‍💻', '✅']);
+    expect(isEmojiGrapheme('ğ')).toBe(false);
+    expect(isEmojiGrapheme('İ')).toBe(false);
+    expect(isEmojiGrapheme('🚀')).toBe(true);
+    expect(isEmojiGrapheme('🇹🇷')).toBe(true);
+    expect(isEmojiGrapheme('👨‍💻')).toBe(true);
+    expect(isEmojiGrapheme('✅')).toBe(true);
+  });
+
+  it('generates a valid searchable Unicode Turkish PDF with cached inline emoji PNGs (no tofu boxes)', async () => {
     const fonts = loadLocalFontBundle();
-    const pdfBytes = await exportPdfDirect(TEST_DOC, DEFAULT_EXPORT_OPTIONS, fonts);
+    const rasterizedCalls: string[] = [];
+
+    const pdfBytes = await exportPdfDirect(TEST_DOC, DEFAULT_EXPORT_OPTIONS, {
+      injectedFonts: fonts,
+      graphemeRasterizer: (grapheme, _colorCss, isEmoji) => {
+        rasterizedCalls.push(grapheme);
+        return isEmoji ? TINY_PNG_BYTES : null;
+      },
+    });
 
     const header = new TextDecoder().decode(pdfBytes.slice(0, 5));
     expect(header).toBe('%PDF-');
 
     const loaded = await PDFDocument.load(pdfBytes);
     expect(loaded.getPageCount()).toBeGreaterThanOrEqual(1);
+
+    // Each unique emoji rasterized ONCE (cached even though 🚀 appears multiple times)
+    expect(rasterizedCalls).toContain('🚀');
+    expect(rasterizedCalls).toContain('🇹🇷');
+    expect(rasterizedCalls).toContain('👨‍💻');
+    expect(rasterizedCalls).toContain('✅');
+    expect(rasterizedCalls.filter((g) => g === '🚀')).toHaveLength(1);
+    // Native Turkish letters must NOT fall back to rasterizer
+    expect(rasterizedCalls).not.toContain('ğ');
+    expect(rasterizedCalls).not.toContain('İ');
+    expect(rasterizedCalls).not.toContain('ş');
   });
 
   it('exports official AI Studio raw file without a file extension', async () => {

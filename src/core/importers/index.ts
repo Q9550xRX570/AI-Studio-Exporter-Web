@@ -7,6 +7,7 @@ import {
   createDocumentId,
 } from '../schema';
 import { isAiStudioRawObject, parseAiStudioRawJson } from './ai-studio-raw';
+import { importConversationFromPdfBytes, isPdfMagic } from './pdf';
 
 export interface ImportResult {
   document: ConversationDocument;
@@ -14,6 +15,7 @@ export interface ImportResult {
     | 'aistudio-drive-raw'
     | 'exporter-json'
     | 'exporter-html'
+    | 'exporter-pdf'
     | 'generic-json'
     | 'markdown'
     | 'text'
@@ -21,6 +23,15 @@ export interface ImportResult {
   originalFilename?: string;
   rawText: string;
 }
+
+export type UniversalImportOutcome =
+  | ({ kind: 'conversation' } & ImportResult)
+  | {
+      kind: 'external-pdf';
+      pdfBytes: Uint8Array;
+      originalFilename?: string;
+      pageCount?: number;
+    };
 
 function stripExtension(filename?: string): string | undefined {
   if (!filename) return undefined;
@@ -34,6 +45,20 @@ function isZipMagic(bytes: Uint8Array): boolean {
   return bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
 }
 
+function isLikelyUnsupportedBinary(bytes: Uint8Array): boolean {
+  const sampleLen = Math.min(bytes.length, 4096);
+  if (sampleLen === 0) return false;
+  let suspicious = 0;
+  for (let i = 0; i < sampleLen; i++) {
+    const b = bytes[i];
+    if (b === 0x00) return true; // Null byte strongly indicates binary format
+    if ((b < 0x09 || (b > 0x0d && b < 0x20)) && b !== 0x1b) {
+      suspicious++;
+    }
+  }
+  return suspicious / sampleLen > 0.12;
+}
+
 function uint8ToBase64(bytes: Uint8Array): string {
   let binary = '';
   const chunkSize = 0x8000;
@@ -44,15 +69,61 @@ function uint8ToBase64(bytes: Uint8Array): string {
 }
 
 /**
- * Universal content-sniffing importer supporting extensionless official AI Studio Drive files,
- * exported .json, self-contained .html, .md, .txt, and .zip archives.
+ * Full async content-sniffing importer supporting lossless PDF re-import, external PDF preview,
+ * extensionless official AI Studio Drive files, .json, self-contained .html, .md, .txt, and .zip.
+ */
+export async function importConversationFromBytesAsync(
+  bytes: Uint8Array,
+  filename?: string
+): Promise<UniversalImportOutcome> {
+  if (isPdfMagic(bytes)) {
+    const pdfRes = await importConversationFromPdfBytes(bytes, stripExtension(filename));
+    if (pdfRes.kind === 'conversation' && pdfRes.document) {
+      return {
+        kind: 'conversation',
+        document: pdfRes.document,
+        detectedFormat: 'exporter-pdf',
+        originalFilename: filename,
+        rawText: pdfRes.rawText || '',
+      };
+    }
+    return {
+      kind: 'external-pdf',
+      pdfBytes: bytes,
+      originalFilename: filename,
+      pageCount: pdfRes.pageCount,
+    };
+  }
+
+  if (isZipMagic(bytes)) {
+    return { kind: 'conversation', ...importFromZip(bytes, filename) };
+  }
+
+  if (isLikelyUnsupportedBinary(bytes)) {
+    throw new Error(
+      'Desteklenmeyen ikili dosya biçimi. Lütfen uzantısız AI Studio dosyası, .pdf, .html, .json, .md, .txt veya .zip seçin.'
+    );
+  }
+
+  const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+  return { kind: 'conversation', ...importConversationFromText(text, filename) };
+}
+
+/**
+ * Synchronous content-sniffing importer for non-PDF formats (extensionless Drive JSON, HTML, MD, TXT, ZIP).
  */
 export function importConversationFromBytes(
   bytes: Uint8Array,
   filename?: string
 ): ImportResult {
+  if (isPdfMagic(bytes)) {
+    throw new Error('PDF files must be opened with importConversationFromBytesAsync().');
+  }
   if (isZipMagic(bytes)) {
     return importFromZip(bytes, filename);
+  }
+  if (isLikelyUnsupportedBinary(bytes)) {
+    throw new Error('Unsupported binary file format.');
   }
   const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
   return importConversationFromText(text, filename);

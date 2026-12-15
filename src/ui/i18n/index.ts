@@ -69,6 +69,8 @@ export interface Messages {
   colorMode: string;
   exportSection: string;
   messagesCount: string;
+  externalPdfNotice: string;
+  closePreview: string;
 }
 
 const TR: Messages = {
@@ -93,8 +95,8 @@ const TR: Messages = {
   mdStandard: 'Standart',
   mdObsidian: 'Obsidian',
   pdfMode: 'PDF Motoru',
-  pdfDirect: 'Doğrudan PDF (Fenix)',
-  pdfPrint: 'Yazdır -> PDF',
+  pdfDirect: 'PDF: Doğrudan',
+  pdfPrint: 'PDF: Yazdır',
   exportSuccess: 'İndirildi:',
   exportError: 'Hata:',
   extracting: 'Sohbet okunuyor...',
@@ -103,7 +105,7 @@ const TR: Messages = {
   viewModeText: 'Yazılı',
   dropzoneTitle: 'Uzantısız Resmi AI Studio Dosyası veya Export Aç',
   dropzoneSubtitle:
-    'Google Drive\'dan gelen uzantısız dosya, .json, .html, .md, .txt veya .zip sürükle-bırak ya da seç',
+    'Google Drive\'dan gelen uzantısız dosya, .pdf, .html, .json, .md, .txt veya .zip sürükle-bırak ya da seç',
   chooseFile: 'Dosya Seç (Uzantısız Dahil)',
   loadSample: 'Örnek Sohbet Yükle',
   searchPlaceholder: 'Sohbette ara...',
@@ -128,7 +130,7 @@ const TR: Messages = {
   rawTabMarkdown: 'Markdown',
   rawTabText: 'Düz Metin (.txt)',
   rawTabOriginal: 'Ham Dosya',
-  formatPdfDesc: 'Türkçe aranabilir PDF',
+  formatPdfDesc: 'Renkli emojili & Türkçe PDF',
   formatHtmlDesc: '4 temalı çevrimdışı sayfa',
   formatMdDesc: 'Standart veya Obsidian',
   formatTxtDesc: 'Sade düz metin',
@@ -141,6 +143,9 @@ const TR: Messages = {
   colorMode: 'Mod',
   exportSection: 'Dışa Aktar / Dönüştür',
   messagesCount: 'mesaj',
+  externalPdfNotice:
+    'Harici veya gömülü sohbet verisi içermeyen PDF açıldı — tarayıcı PDF önizleyicisiyle gösteriliyor.',
+  closePreview: 'Önizlemeyi Kapat',
 };
 
 const EN: Messages = {
@@ -165,8 +170,8 @@ const EN: Messages = {
   mdStandard: 'Standard',
   mdObsidian: 'Obsidian',
   pdfMode: 'PDF Engine',
-  pdfDirect: 'Direct PDF (Fenix)',
-  pdfPrint: 'Print -> PDF',
+  pdfDirect: 'PDF: Direct',
+  pdfPrint: 'PDF: Print',
   exportSuccess: 'Downloaded:',
   exportError: 'Error:',
   extracting: 'Extracting conversation...',
@@ -175,7 +180,7 @@ const EN: Messages = {
   viewModeText: 'Text / Raw',
   dropzoneTitle: 'Open Extensionless Official AI Studio File or Export',
   dropzoneSubtitle:
-    'Drop or choose an extensionless Google Drive file, .json, .html, .md, .txt, or .zip',
+    'Drop or choose an extensionless Google Drive file, .pdf, .html, .json, .md, .txt, or .zip',
   chooseFile: 'Choose File (Any / No Ext)',
   loadSample: 'Load Sample Chat',
   searchPlaceholder: 'Search messages...',
@@ -200,7 +205,7 @@ const EN: Messages = {
   rawTabMarkdown: 'Markdown',
   rawTabText: 'Plain Text (.txt)',
   rawTabOriginal: 'Original File',
-  formatPdfDesc: 'Direct searchable PDF',
+  formatPdfDesc: 'Color emoji & Unicode PDF',
   formatHtmlDesc: '4-theme offline reader',
   formatMdDesc: 'Standard or Obsidian',
   formatTxtDesc: 'Clean plain text',
@@ -213,6 +218,9 @@ const EN: Messages = {
   colorMode: 'Mode',
   exportSection: 'Export / Convert',
   messagesCount: 'messages',
+  externalPdfNotice:
+    'Opened an external PDF without embedded conversation metadata — showing built-in browser PDF preview.',
+  closePreview: 'Close Preview',
 };
 
 export function getMessages(locale: LocaleCode): Messages {

@@ -52,6 +52,7 @@ export type ConversationSource =
   | 'aistudio-drive-raw'
   | 'exporter-json'
   | 'exporter-html'
+  | 'exporter-pdf'
   | 'markdown'
   | 'text'
   | 'zip';
