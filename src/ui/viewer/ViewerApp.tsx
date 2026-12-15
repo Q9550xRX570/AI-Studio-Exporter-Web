@@ -308,6 +308,17 @@ export function ViewerApp() {
     { id: 'zip', ext: '.ZIP', desc: t.formatZipDesc },
   ];
 
+  const iconProps = {
+    class: 'ui-icon',
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': '1.5',
+    'stroke-linecap': 'round' as const,
+    'stroke-linejoin': 'round' as const,
+    'aria-hidden': 'true' as const,
+  };
+
   return (
     <div class="studio-shell">
       {/* Hidden universal file picker: intentionally NO `accept` attribute so Android/Fenix shows extensionless Drive files */}
@@ -329,16 +340,22 @@ export function ViewerApp() {
             class="btn btn-sm mobile-drawer-btn"
             onClick={() => setSidebarOpen((o) => !o)}
           >
-            ☰ {t.sidebarToggle}
+            <svg {...iconProps} class="ui-icon ui-icon-sm">
+              <path d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+            <span>{t.sidebarToggle}</span>
           </button>
-          <span class="brand-mark">✦</span>
+          <svg {...iconProps}>
+            <path d="M12 3v12" />
+            <path d="m7 10 5 5 5-5" />
+            <path d="M5 20h14" />
+          </svg>
           <span>{t.appTitle}</span>
-          <span class="badge badge-accent">{t.freeBadge}</span>
         </div>
 
         <div class="header-controls">
           {doc && (
-            <>
+            <div class="segmented-group">
               <button
                 type="button"
                 class={`btn btn-sm ${viewMode === 'ui' ? 'btn-active' : ''}`}
@@ -353,12 +370,11 @@ export function ViewerApp() {
               >
                 {t.viewModeText}
               </button>
-            </>
+            </div>
           )}
 
           <select
             class="select"
-            style={{ minHeight: '30px', padding: '4px 8px', fontSize: '12px' }}
             aria-label={t.themeStyle}
             value={prefs.themePreset}
             onChange={(e) =>
@@ -374,8 +390,9 @@ export function ViewerApp() {
 
           <button
             type="button"
-            class="btn btn-sm"
+            class="btn btn-sm btn-icon"
             title={t.colorMode}
+            aria-label={t.colorMode}
             onClick={() =>
               updatePrefs((p) => ({
                 ...p,
@@ -383,7 +400,16 @@ export function ViewerApp() {
               }))
             }
           >
-            {prefs.colorMode === 'dark' ? '🌙' : '☀️'}
+            {prefs.colorMode === 'dark' ? (
+              <svg {...iconProps} class="ui-icon ui-icon-sm">
+                <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
+              </svg>
+            ) : (
+              <svg {...iconProps} class="ui-icon ui-icon-sm">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41" />
+              </svg>
+            )}
           </button>
 
           <button
@@ -409,33 +435,36 @@ export function ViewerApp() {
       <div class="studio-main">
         <aside class={`studio-sidebar ${sidebarOpen ? 'open' : ''}`}>
           {/* Dropzone */}
-          <div
-            class={`dropzone ${dragging ? 'dragging' : ''}`}
-            onClick={() => fileInputRef.current?.click()}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragging(true);
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDragging(false);
-              const file = e.dataTransfer?.files?.[0];
-              if (file) handleFileObject(file);
-            }}
-          >
-            <div style={{ fontWeight: 600, fontSize: '13px', marginBottom: '4px' }}>
-              📂 {t.chooseFile}
+          <section class="sidebar-section">
+            <div
+              class={`dropzone ${dragging ? 'dragging' : ''}`}
+              onClick={() => fileInputRef.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragging(false);
+                const file = e.dataTransfer?.files?.[0];
+                if (file) handleFileObject(file);
+              }}
+            >
+              <div class="dropzone-title">
+                <svg {...iconProps} class="ui-icon ui-icon-sm">
+                  <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+                </svg>
+                <span>{t.chooseFile}</span>
+              </div>
+              <div class="dropzone-sub">{t.dropzoneSubtitle}</div>
             </div>
-            <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-              {t.dropzoneSubtitle}
-            </div>
-          </div>
+          </section>
 
           {/* Content Toggles */}
-          <div>
+          <section class="sidebar-section">
             <div class="section-label">{t.contentOptions}</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <div class="toggle-list">
               <label class="toggle-item">
                 <input
                   type="checkbox"
@@ -517,15 +546,15 @@ export function ViewerApp() {
                 <span>{t.includeAttachments}</span>
               </label>
             </div>
-          </div>
+          </section>
 
           {/* Export / Convert Panel */}
-          <div>
+          <section class="sidebar-section">
             <div class="section-label">
               {t.exportSection}
               {doc ? ` (${selectedIds.size}/${doc.messages.length})` : ''}
             </div>
-            <div class="select-grid" style={{ marginBottom: '8px' }}>
+            <div class="select-grid">
               <select
                 class="select"
                 value={prefs.exportOptions.markdownStyle}
@@ -574,11 +603,11 @@ export function ViewerApp() {
                 </button>
               ))}
             </div>
-          </div>
+          </section>
 
-          {/* Model Run Settings Card */}
+          {/* Model Run Settings */}
           {doc?.runSettings && prefs.exportOptions.includeRunSettings && (
-            <div class="card">
+            <section class="sidebar-section">
               <div class="section-label">{t.modelSettings}</div>
               <div class="meta-pills">
                 {doc.runSettings.model && <span class="badge">{doc.runSettings.model}</span>}
@@ -598,25 +627,24 @@ export function ViewerApp() {
                   <span class="badge">think: {doc.runSettings.thinkingBudget}</span>
                 )}
               </div>
-            </div>
+            </section>
           )}
 
           {toast && (
-            <div class={`status-banner ${toast.kind === 'error' ? 'error' : toast.kind === 'ok' ? 'ok' : ''}`}>
-              {toast.text}
-            </div>
+            <section class="sidebar-section">
+              <div class={`status-banner ${toast.kind === 'error' ? 'error' : toast.kind === 'ok' ? 'ok' : ''}`}>
+                {toast.text}
+              </div>
+            </section>
           )}
         </aside>
 
         <main class="studio-content">
           {externalPdf ? (
             <div>
-              <div
-                class="toolbar-row"
-                style={{ justifyContent: 'space-between', alignItems: 'center' }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  <h1 style={{ margin: 0, fontSize: '18px' }}>{externalPdf.filename}</h1>
+              <div class="doc-header">
+                <div class="doc-title-group">
+                  <h1 class="doc-title">{externalPdf.filename}</h1>
                   <span class="badge badge-accent">PDF</span>
                   {externalPdf.pageCount && (
                     <span class="badge">{externalPdf.pageCount} p.</span>
@@ -650,27 +678,34 @@ export function ViewerApp() {
                 if (file) handleFileObject(file);
               }}
             >
-              <div style={{ fontSize: '36px', marginBottom: '12px' }}>✦</div>
-              <h2 style={{ margin: '0 0 8px', fontSize: '20px' }}>{t.dropzoneTitle}</h2>
-              <p style={{ margin: '0 0 20px', color: 'var(--text-muted)' }}>{t.dropzoneSubtitle}</p>
-              <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
+              <svg {...iconProps} class="ui-icon ui-icon-lg">
+                <path d="M12 16V4" />
+                <path d="m7 9 5-5 5 5" />
+                <path d="M4 20h16" />
+              </svg>
+              <h2>{t.dropzoneTitle}</h2>
+              <p>{t.dropzoneSubtitle}</p>
+              <div class="hero-actions">
                 <button
                   type="button"
                   class="btn btn-primary"
                   onClick={() => fileInputRef.current?.click()}
                 >
-                  📂 {t.chooseFile}
+                  <svg {...iconProps} class="ui-icon ui-icon-sm">
+                    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+                  </svg>
+                  <span>{t.chooseFile}</span>
                 </button>
                 <button type="button" class="btn" onClick={handleLoadSample}>
-                  ✨ {t.loadSample}
+                  {t.loadSample}
                 </button>
               </div>
             </div>
           ) : (
             <>
-              <div style={{ marginBottom: '14px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  <h1 style={{ margin: 0, fontSize: '20px' }}>{doc.title}</h1>
+              <div class="doc-header">
+                <div class="doc-title-group">
+                  <h1 class="doc-title">{doc.title}</h1>
                   {detectedFormat && (
                     <span class="badge badge-accent">
                       {t.detectedFormat}: {detectedFormat}
@@ -687,33 +722,34 @@ export function ViewerApp() {
                   <div class="toolbar-row">
                     <input
                       type="search"
-                      class="input"
-                      style={{ flex: '1 1 220px' }}
+                      class="input toolbar-search"
                       placeholder={t.searchPlaceholder}
                       value={searchQuery}
                       onInput={(e) => setSearchQuery((e.target as HTMLInputElement).value)}
                     />
-                    <button
-                      type="button"
-                      class={`btn btn-sm ${roleFilter === 'all' ? 'btn-active' : ''}`}
-                      onClick={() => setRoleFilter('all')}
-                    >
-                      {t.filterAll}
-                    </button>
-                    <button
-                      type="button"
-                      class={`btn btn-sm ${roleFilter === 'user' ? 'btn-active' : ''}`}
-                      onClick={() => setRoleFilter('user')}
-                    >
-                      {t.filterUser}
-                    </button>
-                    <button
-                      type="button"
-                      class={`btn btn-sm ${roleFilter === 'model' ? 'btn-active' : ''}`}
-                      onClick={() => setRoleFilter('model')}
-                    >
-                      {t.filterModel}
-                    </button>
+                    <div class="segmented-group">
+                      <button
+                        type="button"
+                        class={`btn btn-sm ${roleFilter === 'all' ? 'btn-active' : ''}`}
+                        onClick={() => setRoleFilter('all')}
+                      >
+                        {t.filterAll}
+                      </button>
+                      <button
+                        type="button"
+                        class={`btn btn-sm ${roleFilter === 'user' ? 'btn-active' : ''}`}
+                        onClick={() => setRoleFilter('user')}
+                      >
+                        {t.filterUser}
+                      </button>
+                      <button
+                        type="button"
+                        class={`btn btn-sm ${roleFilter === 'model' ? 'btn-active' : ''}`}
+                        onClick={() => setRoleFilter('model')}
+                      >
+                        {t.filterModel}
+                      </button>
+                    </div>
                     <button
                       type="button"
                       class="btn btn-sm"
@@ -751,7 +787,7 @@ export function ViewerApp() {
                   </div>
 
                   {doc.systemInstruction && prefs.exportOptions.includeSystemInstruction && (
-                    <div class="card" style={{ marginBottom: '14px' }}>
+                    <div class="system-panel">
                       <div class="section-label">{t.systemInstruction}</div>
                       <MarkdownRenderer
                         markdown={doc.systemInstruction}
@@ -807,7 +843,10 @@ export function ViewerApp() {
                                 open={thoughtsExpanded}
                               >
                                 <summary class="thought-summary">
-                                  💭 {t.thinkingProcess}
+                                  <svg {...iconProps} class="ui-icon ui-icon-sm thought-chevron">
+                                    <path d="m9 6 6 6-6 6" />
+                                  </svg>
+                                  <span>{t.thinkingProcess}</span>
                                 </summary>
                                 <div class="thought-body">
                                   <MarkdownRenderer
@@ -869,8 +908,13 @@ export function ViewerApp() {
                             }
                             return (
                               <div key={`${msg.id}-att-${pIdx}`} class="att-chip">
-                                📎 {part.name || part.mimeType}
-                                {part.driveFileId ? ` (Drive: ${part.driveFileId})` : ''}
+                                <svg {...iconProps} class="ui-icon ui-icon-sm">
+                                  <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                                </svg>
+                                <span>
+                                  {part.name || part.mimeType}
+                                  {part.driveFileId ? ` (Drive: ${part.driveFileId})` : ''}
+                                </span>
                               </div>
                             );
                           }
@@ -883,8 +927,8 @@ export function ViewerApp() {
                 </>
               ) : (
                 <>
-                  {/* Yazılı (Raw / Text / JSON / Markdown) View */}
-                  <div class="toolbar-row">
+                  {/* Raw / Text View */}
+                  <div class="tab-strip">
                     <button
                       type="button"
                       class={`btn btn-sm ${rawTab === 'official' ? 'btn-active' : ''}`}

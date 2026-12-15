@@ -184,17 +184,27 @@ export function PopupApp() {
     { id: 'zip', ext: '.ZIP', desc: t.formatZipDesc },
   ];
 
+  const iconProps = {
+    class: 'ui-icon',
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': '1.5',
+    'stroke-linecap': 'round' as const,
+    'stroke-linejoin': 'round' as const,
+    'aria-hidden': 'true' as const,
+  };
+
   return (
     <div class="popup-shell">
       <header class="popup-header">
         <div class="brand">
-          <span class="brand-mark">✦</span>
-          <div>
-            <div>{t.appTitle}</div>
-            <span class="badge badge-accent" style={{ fontSize: '10px', marginTop: '2px' }}>
-              {t.freeBadge}
-            </span>
-          </div>
+          <svg {...iconProps}>
+            <path d="M12 3v12" />
+            <path d="m7 10 5 5 5-5" />
+            <path d="M5 20h14" />
+          </svg>
+          <span>{t.appTitle}</span>
         </div>
         <div class="header-controls">
           <button
@@ -212,8 +222,9 @@ export function PopupApp() {
           </button>
           <button
             type="button"
-            class="btn btn-sm"
+            class="btn btn-sm btn-icon"
             title={t.colorMode}
+            aria-label={t.colorMode}
             onClick={() =>
               updatePrefs((p) => ({
                 ...p,
@@ -221,7 +232,16 @@ export function PopupApp() {
               }))
             }
           >
-            {prefs.colorMode === 'dark' ? '🌙' : '☀️'}
+            {prefs.colorMode === 'dark' ? (
+              <svg {...iconProps} class="ui-icon ui-icon-sm">
+                <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
+              </svg>
+            ) : (
+              <svg {...iconProps} class="ui-icon ui-icon-sm">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41" />
+              </svg>
+            )}
           </button>
           <button
             type="button"
@@ -239,19 +259,21 @@ export function PopupApp() {
       </header>
 
       {!hasPermission && (
-        <div class="status-banner error">
-          <div style={{ marginBottom: '8px' }}>{t.permissionMissing}</div>
-          <button type="button" class="btn btn-primary btn-sm" onClick={handleGrantPermission}>
-            {t.grantPermission}
-          </button>
-        </div>
+        <section class="popup-section">
+          <div class="status-banner error">
+            <div style={{ marginBottom: '8px' }}>{t.permissionMissing}</div>
+            <button type="button" class="btn btn-primary btn-sm" onClick={handleGrantPermission}>
+              {t.grantPermission}
+            </button>
+          </div>
+        </section>
       )}
 
-      <div class="card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
-          <strong style={{ fontSize: '13px' }}>
+      <section class="popup-section">
+        <div class="popup-status-row">
+          <span class="popup-status-title">
             {tabStatus.isAiStudio ? t.statusAiStudio : t.statusNotAiStudio}
-          </strong>
+          </span>
           {tabStatus.isAiStudio && (
             <span class={`badge ${tabStatus.hasNetworkCapture ? 'badge-success' : 'badge-warning'}`}>
               {tabStatus.hasNetworkCapture ? t.captureHybrid : t.captureDom}
@@ -259,26 +281,36 @@ export function PopupApp() {
           )}
         </div>
         {tabStatus.isAiStudio && tabStatus.title && (
-          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+          <div class="popup-status-sub">
             {tabStatus.title}
             {typeof tabStatus.estimatedTurns === 'number' && tabStatus.estimatedTurns > 0
               ? ` · ~${tabStatus.estimatedTurns} ${t.messagesCount}`
               : ''}
           </div>
         )}
-      </div>
+        <button
+          type="button"
+          class="btn btn-primary"
+          style={{ width: '100%' }}
+          disabled={busy}
+          onClick={handleOpenStudio}
+        >
+          {tabStatus.isAiStudio ? (
+            <svg {...iconProps} class="ui-icon ui-icon-sm">
+              <path d="M15 3h6v6" />
+              <path d="M10 14 21 3" />
+              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+            </svg>
+          ) : (
+            <svg {...iconProps} class="ui-icon ui-icon-sm">
+              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+            </svg>
+          )}
+          <span>{tabStatus.isAiStudio ? t.openStudio : t.openFileStudio}</span>
+        </button>
+      </section>
 
-      <button
-        type="button"
-        class="btn btn-primary"
-        style={{ width: '100%', minHeight: '42px' }}
-        disabled={busy}
-        onClick={handleOpenStudio}
-      >
-        {tabStatus.isAiStudio ? `✦ ${t.openStudio}` : `📂 ${t.openFileStudio}`}
-      </button>
-
-      <div class="card">
+      <section class="popup-section">
         <div class="section-label">{t.contentOptions}</div>
         <div class="toggle-grid">
           <label class="toggle-item">
@@ -363,7 +395,7 @@ export function PopupApp() {
           </label>
         </div>
 
-        <div class="select-grid" style={{ marginTop: '8px' }}>
+        <div class="select-grid">
           <select
             class="select"
             aria-label={t.markdownStyle}
@@ -399,10 +431,10 @@ export function PopupApp() {
             <option value="print">{t.pdfPrint}</option>
           </select>
         </div>
-      </div>
+      </section>
 
       {tabStatus.isAiStudio && (
-        <div class="card">
+        <section class="popup-section">
           <div class="section-label">{t.quickExport}</div>
           <div class="format-grid">
             {formatButtons.map((f) => (
@@ -418,18 +450,16 @@ export function PopupApp() {
               </button>
             ))}
           </div>
-        </div>
+        </section>
       )}
 
       {statusMsg && (
-        <div class={`status-banner ${statusMsg.kind === 'error' ? 'error' : statusMsg.kind === 'ok' ? 'ok' : ''}`}>
-          {statusMsg.text}
-        </div>
+        <section class="popup-section">
+          <div class={`status-banner ${statusMsg.kind === 'error' ? 'error' : statusMsg.kind === 'ok' ? 'ok' : ''}`}>
+            {statusMsg.text}
+          </div>
+        </section>
       )}
-
-      <div class="footer-license">
-        Gecko · Gecko Fenix · Chromium · Safari · GPL-3.0
-      </div>
     </div>
   );
 }
