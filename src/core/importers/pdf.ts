@@ -97,9 +97,8 @@ export async function importConversationFromPdfBytes(
         }
 
         const efDict = entry.spec.lookupMaybe(PDFName.of('EF'), PDFDict);
-        const stream =
-          efDict?.lookupMaybe(PDFName.of('F'), PDFRawStream) ||
-          efDict?.lookupMaybe(PDFName.of('UF'), PDFRawStream);
+        const fObj = efDict?.lookup(PDFName.of('F')) ?? efDict?.lookup(PDFName.of('UF'));
+        const stream = fObj instanceof PDFRawStream ? fObj : undefined;
 
         if (!stream) continue;
 
