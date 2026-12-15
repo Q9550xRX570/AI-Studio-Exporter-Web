@@ -1,0 +1,33 @@
+{
+  "name": "ai-studio-exporter",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Free, GPL-3.0 open-source, cross-browser Google AI Studio conversation exporter and universal viewer (Gecko, Gecko Fenix, Chromium, Safari).",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "build:gecko": "node scripts/build.mjs gecko",
+    "build:chromium": "node scripts/build.mjs chromium",
+    "build:safari": "node scripts/build.mjs safari",
+    "build:all": "node scripts/build.mjs all",
+    "lint:gecko": "web-ext lint -s dist/gecko --warnings-as-errors",
+    "package:gecko": "web-ext build -s dist/gecko -a artifacts/gecko --overwrite-dest --filename ai-studio-exporter-gecko-fenix.xpi"
+  },
+  "dependencies": {
+    "@pdf-lib/fontkit": "^1.1.1",
+    "fflate": "^0.8.2",
+    "marked": "^15.0.7",
+    "pdf-lib": "^1.17.1",
+    "preact": "^10.25.4"
+  },
+  "devDependencies": {
+    "jsdom": "^26.0.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "vitest": "^3.0.5",
+    "web-ext": "^8.3.0"
+  }
+}
