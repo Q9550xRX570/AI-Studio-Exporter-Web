@@ -81,6 +81,7 @@ export function ViewerApp() {
 
   // Modals & UI feedback
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
+  const [officialPdfPromptOpen, setOfficialPdfPromptOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [copiedRaw, setCopiedRaw] = useState(false);
   const [toast, setToast] = useState<{ kind: 'ok' | 'error' | 'info'; text: string } | null>(null);
@@ -255,6 +256,9 @@ export function ViewerApp() {
       if (!alive) return;
 
       const rawParams = new URLSearchParams(window.location.search);
+      if (rawParams.get('action') === 'official-pdf') {
+        setOfficialPdfPromptOpen(true);
+      }
       if (rawParams.get('source') === 'session') {
         const pending = await storageGet<{
           document?: ConversationDocument;
@@ -732,7 +736,10 @@ export function ViewerApp() {
         style={{ display: 'none' }}
         onChange={(e) => {
           const file = (e.target as HTMLInputElement).files?.[0];
-          if (file) handleFileObject(file, true);
+          if (file) {
+            setOfficialPdfPromptOpen(false);
+            handleFileObject(file, true);
+          }
           (e.target as HTMLInputElement).value = '';
         }}
       />
@@ -741,6 +748,51 @@ export function ViewerApp() {
         <AntigravityShell {...sharedProps} />
       ) : (
         <AiStudioShell {...sharedProps} />
+      )}
+
+      {officialPdfPromptOpen && (
+        <div
+          class="vm-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setOfficialPdfPromptOpen(false)}
+        >
+          <div class="vm-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '420px' }}>
+            <div class="vm-header">
+              <h2 class="vm-title">{t.officialFileToPdf}</h2>
+              <button
+                type="button"
+                class="vm-close"
+                aria-label={t.cancel}
+                onClick={() => setOfficialPdfPromptOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+            <div class="vm-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                {t.dropzoneSubtitle}
+              </p>
+              <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  class="btn"
+                  onClick={() => setOfficialPdfPromptOpen(false)}
+                >
+                  {t.cancel}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-primary"
+                  disabled={busy}
+                  onClick={() => officialPdfInputRef.current?.click()}
+                >
+                  {t.chooseFile}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       <ViewerModals

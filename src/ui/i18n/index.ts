@@ -11,6 +11,11 @@ export interface Messages {
   statusNotAiStudio: string;
   captureHybrid: string;
   captureDom: string;
+  captureModeLabel: string;
+  captureModeAuto: string;
+  captureModeDom: string;
+  reloadForFullData: string;
+  reloadingTab: string;
   permissionMissing: string;
   grantPermission: string;
   quickExport: string;
@@ -117,8 +122,13 @@ const TR: Messages = {
   officialFileToPdf: 'Uzantısız Resmi Dosyadan PDF Oluştur',
   statusAiStudio: 'Google AI Studio algılandı',
   statusNotAiStudio: 'AI Studio sekmesi açık değil — yerel dosya açabilirsin',
-  captureHybrid: 'Hibrit Ağ Yakalama',
-  captureDom: 'DOM Kaydırma Yedeği',
+  captureHybrid: 'Hibrit Veri Yakalama',
+  captureDom: 'DOM Tarama',
+  captureModeLabel: 'Yakalama Modu',
+  captureModeAuto: 'Otomatik: Hibrit → DOM',
+  captureModeDom: 'Zorla DOM Tarama',
+  reloadForFullData: 'Tam Veri İçin Sekmeyi Yenile',
+  reloadingTab: 'Sekme yenileniyor — sohbet yüklendikten sonra tekrar açabilirsiniz.',
   permissionMissing: 'aistudio.google.com erişim izni gerekli (Fenix/Firefox MV3).',
   grantPermission: 'İzni Ver',
   quickExport: 'Hızlı Dışa Aktar',
@@ -228,8 +238,13 @@ const EN: Messages = {
   officialFileToPdf: 'Official File (No Ext) → PDF',
   statusAiStudio: 'Google AI Studio detected',
   statusNotAiStudio: 'Not on AI Studio — open local/extensionless files',
-  captureHybrid: 'Hybrid Network Capture',
-  captureDom: 'DOM Scroll Fallback',
+  captureHybrid: 'Hybrid Data Capture',
+  captureDom: 'DOM Scan',
+  captureModeLabel: 'Capture Mode',
+  captureModeAuto: 'Auto: Hybrid → DOM',
+  captureModeDom: 'Force DOM Scan',
+  reloadForFullData: 'Reload Tab for Full Data',
+  reloadingTab: 'Reloading tab — reopen popup once the chat finishes loading.',
   permissionMissing: 'Host permission for aistudio.google.com is required (Firefox/Fenix MV3).',
   grantPermission: 'Grant Access',
   quickExport: 'Quick Export',

@@ -108,10 +108,13 @@ export const DEFAULT_EXPORT_OPTIONS: ExportOptions = {
   locale: 'tr',
 };
 
+export type CaptureMode = 'auto' | 'dom';
+
 export interface UserPreferences {
   themePreset: ThemePreset;
   colorMode: ColorMode;
   locale: LocaleCode;
+  captureMode?: CaptureMode;
   exportOptions: Omit<ExportOptions, 'selectedMessageIds' | 'themePreset' | 'colorMode' | 'locale'>;
 }
 

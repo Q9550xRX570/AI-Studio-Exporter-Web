@@ -18,6 +18,7 @@ export function getDefaultPreferences(): UserPreferences {
     themePreset,
     colorMode,
     locale: detectDefaultLocale(),
+    captureMode: 'auto',
     exportOptions: rest,
   };
 }
@@ -31,6 +32,7 @@ export async function loadPreferences(): Promise<UserPreferences> {
       themePreset: saved.themePreset === 'antigravity' ? 'antigravity' : 'aistudio',
       colorMode: saved.colorMode === 'light' ? 'light' : 'dark',
       locale: saved.locale === 'en' ? 'en' : saved.locale === 'tr' ? 'tr' : defaults.locale,
+      captureMode: saved.captureMode === 'dom' ? 'dom' : 'auto',
       exportOptions: {
         ...defaults.exportOptions,
         ...(saved.exportOptions ?? {}),

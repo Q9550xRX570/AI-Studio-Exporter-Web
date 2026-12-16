@@ -30,6 +30,7 @@ interface RawBrowserApi {
   tabs?: {
     query(queryInfo: Record<string, unknown>, callback?: (tabs: ExtTab[]) => void): Promise<ExtTab[]> | void;
     create(createProps: { url: string }, callback?: (tab: ExtTab) => void): Promise<ExtTab> | void;
+    reload?(tabId?: number, reloadProperties?: { bypassCache?: boolean }, callback?: () => void): Promise<void> | void;
     sendMessage(
       tabId: number,
       message: unknown,
@@ -187,6 +188,14 @@ export async function sendTabMessage<T = unknown>(tabId: number, message: unknow
   }
   const res = await callApi<unknown>((cb) => api.tabs!.sendMessage(tabId, message, cb));
   return res as T;
+}
+
+export async function reloadTab(tabId: number): Promise<void> {
+  const api = getRawApi();
+  if (!api?.tabs?.reload) {
+    throw new Error('tabs.reload unavailable');
+  }
+  await callApi<void>((cb) => api.tabs!.reload!(tabId, { bypassCache: false }, cb));
 }
 
 export async function sendRuntimeMessage<T = unknown>(message: unknown): Promise<T> {

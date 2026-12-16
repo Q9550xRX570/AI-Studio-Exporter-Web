@@ -1,16 +1,16 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import {
+  CaptureMode,
   ConversationDocument,
   ExportFormat,
   UserPreferences,
 } from '../../core/schema';
 import { downloadConversationExport } from '../../core/exporters';
-import { importConversationFromBytesAsync } from '../../core/importers';
-import { saveConversationToLibrary } from '../../core/library';
 import {
   hasHostPermission,
   openExtensionTab,
   queryActiveTab,
+  reloadTab,
   requestHostPermission,
   sendRuntimeMessage,
   sendTabMessage,
@@ -30,6 +30,7 @@ interface TabStatus {
   tabId?: number;
   title?: string;
   hasNetworkCapture?: boolean;
+  captureOrigin?: 'network' | 'angular-state' | 'dom';
   estimatedTurns?: number;
 }
 
@@ -41,7 +42,6 @@ export function PopupApp() {
   const [statusMsg, setStatusMsg] = useState<{ kind: 'info' | 'ok' | 'error'; text: string } | null>(
     null
   );
-  const fileToPdfRef = useRef<HTMLInputElement>(null);
 
   const t = getMessages(prefs.locale);
 
@@ -72,6 +72,7 @@ export function PopupApp() {
           ok?: boolean;
           title?: string;
           hasNetworkCapture?: boolean;
+          captureOrigin?: 'network' | 'angular-state' | 'dom';
           estimatedTurns?: number;
         }>(tab.id, { type: 'GET_STATUS' });
         if (!alive) return;
@@ -80,6 +81,7 @@ export function PopupApp() {
           tabId: tab.id,
           title: res?.title || tab.title,
           hasNetworkCapture: res?.hasNetworkCapture,
+          captureOrigin: res?.captureOrigin,
           estimatedTurns: res?.estimatedTurns,
         });
       } catch {
@@ -110,6 +112,22 @@ export function PopupApp() {
     setHasPermission(granted);
   };
 
+  const handleReloadTab = async () => {
+    if (tabStatus.tabId === undefined) return;
+    setBusy(true);
+    setStatusMsg({ kind: 'info', text: t.reloadingTab });
+    try {
+      await reloadTab(tabStatus.tabId);
+    } catch (err) {
+      setStatusMsg({
+        kind: 'error',
+        text: `${t.exportError} ${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const extractActiveChat = async (): Promise<{
     document: ConversationDocument;
     captureMethod: string;
@@ -122,7 +140,10 @@ export function PopupApp() {
       document?: ConversationDocument;
       captureMethod?: string;
       error?: string;
-    }>(tabStatus.tabId, { type: 'EXTRACT_CONVERSATION' });
+    }>(tabStatus.tabId, {
+      type: 'EXTRACT_CONVERSATION',
+      captureMode: prefs.captureMode ?? 'auto',
+    });
 
     if (!res?.ok || !res.document) {
       throw new Error(res?.error || t.noMessagesFound);
@@ -181,27 +202,8 @@ export function PopupApp() {
     }
   };
 
-  const handleOfficialFileToPdf = async (file: File) => {
-    setBusy(true);
-    setStatusMsg({ kind: 'info', text: t.extracting });
-    try {
-      const buf = await file.arrayBuffer();
-      const outcome = await importConversationFromBytesAsync(new Uint8Array(buf), file.name);
-      if (outcome.kind !== 'conversation') {
-        throw new Error(t.externalPdfNotice);
-      }
-      await saveConversationToLibrary(outcome.document);
-      const opts = buildExportOptions(prefs);
-      const filename = await downloadConversationExport(outcome.document, 'pdf', opts);
-      setStatusMsg({ kind: 'ok', text: `${t.exportSuccess} ${filename}` });
-    } catch (err) {
-      setStatusMsg({
-        kind: 'error',
-        text: `${t.exportError} ${err instanceof Error ? err.message : String(err)}`,
-      });
-    } finally {
-      setBusy(false);
-    }
+  const handleOpenOfficialFileToPdf = async () => {
+    await openExtensionTab('viewer.html?action=official-pdf');
   };
 
   const formatButtons: Array<{ id: ExportFormat; ext: string; desc: string }> = [
@@ -227,17 +229,6 @@ export function PopupApp() {
 
   return (
     <div class="popup-shell">
-      {/* Hidden extensionless-friendly file picker for Official File -> PDF */}
-      <input
-        ref={fileToPdfRef}
-        type="file"
-        style={{ display: 'none' }}
-        onChange={(e) => {
-          const file = (e.target as HTMLInputElement).files?.[0];
-          if (file) handleOfficialFileToPdf(file);
-          (e.target as HTMLInputElement).value = '';
-        }}
-      />
 
       <header class="popup-header">
         <div class="brand">
@@ -313,8 +304,16 @@ export function PopupApp() {
             {tabStatus.isAiStudio ? t.statusAiStudio : t.statusNotAiStudio}
           </span>
           {tabStatus.isAiStudio && (
-            <span class={`badge ${tabStatus.hasNetworkCapture ? 'badge-success' : 'badge-warning'}`}>
-              {tabStatus.hasNetworkCapture ? t.captureHybrid : t.captureDom}
+            <span
+              class={`badge ${
+                (prefs.captureMode ?? 'auto') !== 'dom' && tabStatus.hasNetworkCapture
+                  ? 'badge-success'
+                  : 'badge-warning'
+              }`}
+            >
+              {(prefs.captureMode ?? 'auto') !== 'dom' && tabStatus.hasNetworkCapture
+                ? t.captureHybrid
+                : t.captureDom}
             </span>
           )}
         </div>
@@ -324,6 +323,41 @@ export function PopupApp() {
             {typeof tabStatus.estimatedTurns === 'number' && tabStatus.estimatedTurns > 0
               ? ` · ~${tabStatus.estimatedTurns} ${t.messagesCount}`
               : ''}
+          </div>
+        )}
+        {tabStatus.isAiStudio && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <select
+              class="select"
+              style={{ width: '100%', minHeight: 'var(--control-height-sm)', fontSize: '12px' }}
+              aria-label={t.captureModeLabel}
+              value={prefs.captureMode ?? 'auto'}
+              onChange={(e) =>
+                updatePrefs((p) => ({
+                  ...p,
+                  captureMode: (e.target as HTMLSelectElement).value as CaptureMode,
+                }))
+              }
+            >
+              <option value="auto">{t.captureModeAuto}</option>
+              <option value="dom">{t.captureModeDom}</option>
+            </select>
+            {(prefs.captureMode ?? 'auto') !== 'dom' && !tabStatus.hasNetworkCapture && (
+              <button
+                type="button"
+                class="btn btn-sm"
+                style={{ width: '100%' }}
+                disabled={busy}
+                onClick={handleReloadTab}
+                title={t.reloadForFullData}
+              >
+                <svg {...iconProps} class="ui-icon ui-icon-sm">
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                  <path d="M21 3v6h-6" />
+                </svg>
+                <span>{t.reloadForFullData}</span>
+              </button>
+            )}
           </div>
         )}
 
@@ -379,7 +413,7 @@ export function PopupApp() {
             class="btn"
             style={{ width: '100%' }}
             disabled={busy}
-            onClick={() => fileToPdfRef.current?.click()}
+            onClick={handleOpenOfficialFileToPdf}
           >
             <svg {...iconProps} class="ui-icon ui-icon-sm">
               <path d="M12 3v12" />
